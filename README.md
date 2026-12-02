@@ -3,7 +3,9 @@
 Practical work (TP) in geographic data visualization: an interactive dashboard that links an
 ArcGIS map with D3.js charts of Algerian wilayas.
 
-**Live demo:** https://oussa29-dev.github.io/GeoVis-D3/ArcGIS_D3.html
+**Live demo (original TP):** https://oussa29-dev.github.io/GeoVis-D3/ArcGIS_D3.html
+
+**Live demo (enhanced with the course principles):** https://oussa29-dev.github.io/GeoVis-D3/ArcGIS_D3_enhanced.html
 
 Everything (HTML, CSS and JavaScript) is in a single file, [`ArcGIS_D3.html`](ArcGIS_D3.html), as required
 by the assignment. It loads the ArcGIS Maps SDK for JavaScript and D3.js from their CDNs, so it needs an
@@ -27,6 +29,14 @@ internet connection.
   It shows the map rendered at a higher zoom level, so it reveals real extra detail (roads, place names),
   not just enlarged pixels.
 - **Full-screen layout:** the page fits the screen without scrolling.
+
+## Enhanced version
+
+[`ArcGIS_D3_enhanced.html`](ArcGIS_D3_enhanced.html) applies the principles of the information
+visualization course to the same data: Shneiderman's mantra (overview, zoom & filter, details on demand),
+a proportional-symbol map (circle area ∝ population, colour = unemployment rate), sequential colour scales
+for quantitative data, direct labels, message titles and an average annotation.
+[`CHANGES.md`](CHANGES.md) lists which course principle drove each change.
 
 ## Running it locally
 

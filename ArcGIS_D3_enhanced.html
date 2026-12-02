@@ -1,0 +1,2674 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Algerian Wilayas Dashboard | ArcGIS + D3.js</title>
+
+  <!-- ArcGIS Maps SDK CSS -->
+  <link rel="stylesheet"
+        href="https://js.arcgis.com/5.2/@arcgis/core/assets/esri/themes/light/main.css">
+
+  <!-- D3.js (loaded directly from CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    /* ---------- Full-screen layout (no page scroll) ----------
+       The page is exactly one screen high: header and footer take
+       their natural height, the dashboard takes the rest, and the map
+       and charts stretch to fill it. Sizes use clamp() with vw / vh
+       units so everything scales with the screen. */
+
+    html,
+    body {
+      height: 100%;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;           /* mobile browsers: visible height */
+      margin: 0;
+      min-width: 320px;
+      overflow: hidden;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #1d2939;
+      background: #f3f6fa;
+    }
+
+    .page-header {
+      display: flex;
+      flex: none;
+      align-items: end;
+      justify-content: space-between;
+      gap: clamp(12px, 2vw, 24px);
+      padding: clamp(8px, 1.6vh, 22px) clamp(14px, 2vw, 28px);
+      background: #ffffff;
+      border-bottom: 1px solid #dce3eb;
+    }
+
+    .eyebrow {
+      margin: 0 0 clamp(2px, 0.5vh, 6px);
+      color: #087e8b;
+      font-size: clamp(9px, 1.2vh, 11px);
+      font-weight: bold;
+      letter-spacing: 1.3px;
+    }
+
+    h1 {
+      margin: 0;
+      color: #173b5e;
+      font-size: clamp(18px, 1vw + 2vh, 30px);
+    }
+
+    .subtitle {
+      margin: clamp(2px, 0.6vh, 7px) 0 0;
+      color: #667085;
+      font-size: clamp(11px, 1.5vh, 14px);
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: end;
+      gap: 12px;
+    }
+
+    .control {
+      display: grid;
+      gap: clamp(3px, 0.6vh, 6px);
+      min-width: clamp(170px, 15vw, 215px);
+      color: #344054;
+      font-size: clamp(11px, 1.4vh, 13px);
+      font-weight: bold;
+    }
+
+    select,
+    button {
+      padding: clamp(5px, 1vh, 10px) clamp(8px, 0.9vw, 12px);
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: white;
+      color: #1d2939;
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      font-size: clamp(11px, 1.4vh, 13px);
+      font-weight: bold;
+    }
+
+    button:hover {
+      background: #f1f6fb;
+    }
+
+    /* ---------- Chart switch (bar chart OR pie chart) ---------- */
+
+    .view-switch {
+      display: inline-flex;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: white;
+    }
+
+    .view-switch button {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: #344054;
+    }
+
+    .view-switch button + button {
+      border-left: 1px solid #cbd5e1;
+    }
+
+    .view-switch button[aria-pressed="true"] {
+      background: #173b5e;
+      color: #ffffff;
+    }
+
+    select:disabled {
+      background: #f2f4f7;
+      color: #98a2b3;
+      cursor: not-allowed;
+    }
+
+    /* Map on the left, ONE chart (bar or pie) on the right. */
+    .dashboard {
+      display: grid;
+      flex: 1;                  /* takes all the height left by header/footer */
+      min-height: 0;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "map chart";
+      gap: clamp(8px, 1.5vw, 18px);
+      padding: clamp(8px, 1.6vh, 20px) clamp(8px, 1.5vw, 20px);
+    }
+
+    /* The panels use display:flex, so make the hidden attribute win. */
+    .panel[hidden] {
+      display: none !important;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid #e1e7ef;
+      border-radius: 12px;
+      background: white;
+      box-shadow: 0 2px 8px rgba(16, 24, 40, 0.04);
+    }
+
+    .map-panel { grid-area: map; }
+    .bar-panel,
+    .pie-panel,
+    .bubble-panel { grid-area: chart; }
+
+    .panel-heading {
+      flex: none;
+      padding: clamp(8px, 1.6vh, 16px) clamp(12px, 1.4vw, 18px) clamp(4px, 0.8vh, 8px);
+    }
+
+    .panel-heading h2 {
+      margin: 0;
+      color: #173b5e;
+      font-size: clamp(14px, 0.5vw + 1.2vh, 18px);
+    }
+
+    .panel-heading p {
+      margin: clamp(2px, 0.5vh, 5px) 0 0;
+      color: #667085;
+      font-size: clamp(10px, 1.3vh, 12px);
+    }
+
+    #viewDiv {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+    }
+
+    /* ---------- Fisheye lens on the map ---------- */
+
+    .map-stage {
+      position: relative;
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    /* The visible map sits above the hidden detail view. */
+    .map-stage #viewDiv {
+      position: relative;
+      z-index: 1;
+      background: #ffffff;
+    }
+
+    /* Hidden "detail" map view (same map, zoomed in) used by the lens.
+       It is placed behind the visible map, so it is never seen. */
+    #detailDiv {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 0;
+      width: 0;
+      height: 0;
+      pointer-events: none;
+    }
+
+    /* The lens is drawn on a canvas placed over the map. It lets the
+       mouse events go through, so the map stays fully interactive. */
+    #lensCanvas {
+      position: absolute;
+      z-index: 2;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .lens-controls {
+      display: flex;
+      flex: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: clamp(4px, 0.8vh, 8px) clamp(8px, 1.2vw, 16px);
+      padding: 0 clamp(12px, 1.4vw, 18px) clamp(4px, 1vh, 10px);
+      color: #344054;
+      font-size: clamp(11px, 1.4vh, 13px);
+    }
+
+    .lens-controls label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .lens-controls select {
+      padding: clamp(3px, 0.6vh, 6px) 8px;
+    }
+
+    .lens-controls input[type="range"] {
+      width: clamp(70px, 7vw, 110px);
+    }
+
+    #lensButton[aria-pressed="true"] {
+      border-color: #087e8b;
+      background: #087e8b;
+      color: #ffffff;
+    }
+
+    /* The chart areas take all the free height of their panel; the SVGs
+       fill them and scale (viewBox) while keeping their proportions. */
+    #chart,
+    #pieChart,
+    #bubbleChart {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      margin: 4px 12px 0;
+    }
+
+    #chart svg,
+    #pieChart svg,
+    #bubbleChart svg {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ---------- Bar chart ---------- */
+
+    .bar {
+      cursor: pointer;
+      stroke: transparent;
+      stroke-width: 0;
+      transition: opacity 150ms ease, stroke-width 150ms ease;
+    }
+
+    .bar:hover {
+      opacity: 0.8;
+    }
+
+    .bar.selected {
+      stroke: #1d2939;
+      stroke-width: 3;
+    }
+
+    .bar.dimmed,
+    .slice.dimmed,
+    .bubble-group.dimmed {
+      opacity: 0.3;
+    }
+
+    /* ---------- Bubble chart ---------- */
+
+    .bubble-group {
+      cursor: pointer;
+      transition: opacity 150ms ease;
+    }
+
+    .bubble {
+      fill-opacity: 0.85;
+      stroke: #ffffff;
+      stroke-width: 1.5;
+      transition: stroke-width 150ms ease;
+    }
+
+    .bubble-group:hover .bubble {
+      fill-opacity: 1;
+    }
+
+    .bubble-group.selected .bubble {
+      fill-opacity: 1;
+      stroke: #1d2939;
+      stroke-width: 3;
+    }
+
+    .bubble-label {
+      fill: #1d2939;
+      font-size: 11px;
+      font-weight: bold;
+      paint-order: stroke;
+      stroke: #ffffff;
+      stroke-width: 3px;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+    .grid line {
+      stroke: #eaecf0;
+    }
+
+    .grid path {
+      display: none;
+    }
+
+    .mean-line {
+      stroke: #667085;
+      stroke-width: 1.5;
+      stroke-dasharray: 5 4;
+    }
+
+    .mean-label {
+      fill: #667085;
+      font-size: 10px;
+    }
+
+    .size-key circle {
+      fill: none;
+      stroke: #98a2b3;
+    }
+
+    .size-key line {
+      stroke: #98a2b3;
+      stroke-dasharray: 2 2;
+    }
+
+    .size-key-value {
+      fill: #475467;
+      font-size: 10px;
+    }
+
+    .size-key-title {
+      fill: #344054;
+      font-size: 11px;
+      font-weight: bold;
+    }
+
+    .bubble-label.dimmed {
+      opacity: 0.3;
+    }
+
+    .axis path,
+    .axis line {
+      stroke: #98a2b3;
+    }
+
+    .axis text {
+      fill: #475467;
+      font-size: 11px;
+    }
+
+    .axis-label {
+      fill: #344054;
+      font-size: 11px;
+      font-weight: bold;
+    }
+
+    .bar-value {
+      fill: #344054;
+      font-size: 10px;
+      pointer-events: none;
+    }
+
+    /* ---------- Pie chart ---------- */
+
+    .slice {
+      cursor: pointer;
+      stroke: #ffffff;
+      stroke-width: 1.5;
+      transition: opacity 150ms ease, transform 250ms ease;
+    }
+
+    .slice:hover {
+      opacity: 0.85;
+    }
+
+    .slice.selected {
+      stroke: #1d2939;
+      stroke-width: 3;
+    }
+
+    .slice-label {
+      font-size: 11px;
+      font-weight: bold;
+      text-anchor: middle;
+    }
+
+    .slice-label .pct {
+      font-weight: normal;
+    }
+
+    .slice-label.outside {
+      fill: #1d2939;
+    }
+
+    .leader {
+      fill: none;
+      stroke: #98a2b3;
+      stroke-width: 1;
+    }
+
+    .pie-label {
+      cursor: pointer;
+      transition: opacity 150ms ease, transform 250ms ease;
+    }
+
+    .pie-label.dimmed {
+      opacity: 0.35;
+    }
+
+    /* ---------- Selection message (one per view) ---------- */
+
+    .selection-info {
+      flex: none;
+      margin: clamp(4px, 0.8vh, 8px) clamp(12px, 1.4vw, 18px) clamp(8px, 1.6vh, 18px);
+      padding: clamp(5px, 1vh, 10px) 12px;
+      border-radius: 7px;
+      background: #f1f6fb;
+      color: #344054;
+      font-size: clamp(11px, 1.4vh, 13px);
+    }
+
+    .selection-info.active {
+      background: #fff4ec;
+      border-left: 4px solid var(--selected-color, #e07a3f);
+    }
+
+    footer {
+      flex: none;
+      padding: 0 clamp(12px, 2vw, 22px) clamp(6px, 1.2vh, 14px);
+      color: #667085;
+      font-size: clamp(9px, 1.2vh, 11px);
+      line-height: 1.35;
+      text-align: center;
+    }
+
+    footer p {
+      margin: 0;
+    }
+
+    /* Short screens: drop secondary text so the charts keep room. */
+    @media (max-height: 720px) {
+      .eyebrow,
+      .subtitle,
+      .panel-heading p {
+        display: none;
+      }
+    }
+
+    /* Narrow screens (phones): map above chart, each half of the
+       remaining height, still without page scroll. */
+    @media (max-width: 850px) {
+      .page-header {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .eyebrow,
+      .subtitle,
+      .panel-heading p,
+      footer {
+        display: none;
+      }
+
+      .header-controls {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .control {
+        min-width: 0;
+        max-width: 320px;
+      }
+
+      .dashboard {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+          "map"
+          "chart";
+      }
+    }
+
+    /* =========================================================
+       ENHANCEMENTS (course principles)
+       ========================================================= */
+
+    /* ---------- Toolbar: overview numbers + dynamic filters ----------
+       Shneiderman's mantra is made visible: step 1 "Overview" (key
+       numbers), step 2 "Zoom & filter" (range sliders), step 3
+       "Details on demand" (hover tooltip, click selection). */
+    .toolbar {
+      display: flex;
+      flex: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: clamp(6px, 1vh, 10px) clamp(12px, 2vw, 28px);
+      padding: clamp(5px, 0.9vh, 10px) clamp(14px, 2vw, 28px);
+      background: #ffffff;
+      border-bottom: 1px solid #dce3eb;
+      font-size: clamp(11px, 1.4vh, 13px);
+      color: #344054;
+    }
+
+    .step {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+    }
+
+    .step-tag {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #eef2f6;
+      color: #475467;
+      font-size: clamp(9px, 1.15vh, 11px);
+      font-weight: bold;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .kpi {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .kpi strong {
+      color: #173b5e;
+      font-size: clamp(13px, 1.8vh, 17px);
+    }
+
+    .filter-control {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .filter-control input[type="range"] {
+      width: clamp(60px, 6vw, 100px);
+    }
+
+    .filter-control output {
+      min-width: 3.6em;
+      font-weight: bold;
+      color: #173b5e;
+    }
+
+    .filter-count {
+      color: #667085;
+      white-space: nowrap;
+    }
+
+    .link-button {
+      padding: 2px 6px;
+      border: 0;
+      background: none;
+      color: #087e8b;
+      text-decoration: underline;
+    }
+
+    .link-button:hover {
+      background: none;
+      color: #05606a;
+    }
+
+    /* Keyboard users see where they are. */
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible {
+      outline: 2px solid #087e8b;
+      outline-offset: 2px;
+    }
+
+    /* ---------- Message titles ----------
+       The panel title states the finding; a small grey line under it
+       says how to read the chart. */
+    .panel-heading h2 {
+      line-height: 1.25;
+    }
+
+    .panel-heading .how-to-read {
+      color: #667085;
+    }
+
+    /* ---------- Map legend (size + colour keys) ---------- */
+    .map-legend {
+      position: absolute;
+      z-index: 3;                 /* above the lens canvas */
+      left: 10px;
+      bottom: 26px;               /* above the ArcGIS attribution */
+      padding: 6px 8px 4px;
+      border: 1px solid #e1e7ef;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 1px 4px rgba(16, 24, 40, 0.08);
+      pointer-events: none;
+    }
+
+    .map-legend svg {
+      display: block;
+      overflow: visible;
+    }
+
+    .legend-title {
+      fill: #344054;
+      font-size: 10.5px;
+      font-weight: bold;
+    }
+
+    .legend-text {
+      fill: #475467;
+      font-size: 10px;
+    }
+
+    .legend-size circle {
+      fill: none;
+      stroke: #667085;
+    }
+
+    .legend-size line {
+      stroke: #98a2b3;
+      stroke-dasharray: 2 2;
+    }
+
+    /* ---------- Shared tooltip (details on demand) ---------- */
+    .tooltip {
+      position: fixed;
+      z-index: 1000;
+      max-width: 260px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #1d2939;
+      color: #ffffff;
+      font-size: 12px;
+      line-height: 1.45;
+      box-shadow: 0 4px 14px rgba(16, 24, 40, 0.25);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 100ms ease;
+    }
+
+    .tooltip.visible {
+      opacity: 1;
+    }
+
+    .tooltip .tt-name {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    .tooltip .tt-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.7);
+    }
+
+    .tooltip .tt-muted {
+      color: #cbd5e1;
+    }
+
+    .tooltip .tt-hint {
+      margin-top: 4px;
+      color: #98a2b3;
+      font-size: 11px;
+    }
+
+    /* ---------- Linked hover (brushing) in every chart ---------- */
+    .bar.hovered,
+    .slice.hovered {
+      stroke: #1d2939;
+      stroke-width: 1.5;
+    }
+
+    .bubble-group.hovered .bubble {
+      stroke: #1d2939;
+      stroke-width: 2;
+    }
+
+    /* Filtered-out wilayas leave the charts. */
+    .bar.filtered,
+    .bar-value.filtered,
+    .bubble-group.filtered,
+    .bubble-label.filtered {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+
+    /* Average line on the bar chart (annotation on the chart). */
+    .bar-mean-line {
+      stroke: #344054;
+      stroke-width: 1.2;
+      stroke-dasharray: 4 3;
+    }
+
+    .bar-mean-label {
+      fill: #344054;
+      font-size: 10px;
+      font-weight: bold;
+      paint-order: stroke;
+      stroke: #ffffff;
+      stroke-width: 3px;
+    }
+
+    /* Message title: smaller than the original h1 so it fits on 1–2 lines. */
+    h1 {
+      max-width: 60ch;
+      font-size: clamp(16px, 0.5vw + 1.5vh, 23px);
+      line-height: 1.25;
+    }
+
+    /* Values stay readable where the average line crosses them. */
+    .bar-value {
+      paint-order: stroke;
+      stroke: #ffffff;
+      stroke-width: 3px;
+      stroke-linejoin: round;
+    }
+
+    .empty-message {
+      fill: #667085;
+      font-size: 13px;
+      text-anchor: middle;
+    }
+
+    .selection-info strong {
+      color: #173b5e;
+    }
+
+    @media (max-height: 720px) {
+      .panel-heading .how-to-read,
+      .step-tag {
+        display: none;
+      }
+    }
+
+    /* Phones: keep the map and chart as large as possible. */
+    @media (max-width: 850px) {
+      .panel-heading .how-to-read,
+      .kpi-secondary,
+      .step-tag,
+      .step[aria-label="Details on demand"],
+      .lens-controls label {
+        display: none;
+      }
+
+      .toolbar {
+        gap: 4px 12px;
+      }
+
+      .map-legend {
+        bottom: 22px;
+        left: 4px;
+        transform: scale(0.72);
+        transform-origin: bottom left;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">GEOGRAPHIC DATA VISUALIZATION · ALGERIAN WILAYAS</p>
+      <!-- Message title: the headline gives the conclusion, not just the topic. -->
+      <h1 id="headline">Algerian Wilayas Dashboard</h1>
+      <p class="subtitle" id="subHeadline">
+        Population and unemployment of 10 wilayas, on a map and in linked charts.
+      </p>
+    </div>
+
+    <div class="header-controls">
+      <div class="control">
+        <span id="chartSwitchLabel">Chart to display</span>
+        <div class="view-switch" role="group" aria-labelledby="chartSwitchLabel">
+          <button type="button" data-chart="bar" aria-pressed="true">Bar chart</button>
+          <button type="button" data-chart="pie" aria-pressed="false">Pie chart</button>
+          <button type="button" data-chart="bubble" aria-pressed="false">Bubble chart</button>
+        </div>
+      </div>
+      <label class="control" for="metricSelect">
+        <span>Bar chart indicator</span>
+        <select id="metricSelect">
+          <option value="population">Population (millions)</option>
+          <option value="unemployment">Unemployment (%)</option>
+        </select>
+      </label>
+      <div class="control">
+        <span id="colorModeLabel">Colour shows</span>
+        <div class="view-switch" role="group" aria-labelledby="colorModeLabel">
+          <button type="button" data-color="value" aria-pressed="true"
+                  title="Sequential colours: light = low, dark = high">Values</button>
+          <button type="button" data-color="identity" aria-pressed="false"
+                  title="One colour per wilaya (categorical palette)">Wilaya</button>
+        </div>
+      </div>
+      <button id="clearButton" type="button">Clear selection</button>
+    </div>
+  </header>
+
+  <!-- Shneiderman's mantra, step by step -->
+  <div class="toolbar">
+    <div class="step" aria-label="Overview">
+      <span class="step-tag">1 · Overview</span>
+      <span class="kpi"><strong id="kpiCount">10</strong> wilayas</span>
+      <span class="kpi"><strong id="kpiPopulation">–</strong> people</span>
+      <span class="kpi kpi-secondary">avg. unemployment <strong id="kpiUnemployment">–</strong></span>
+    </div>
+    <div class="step" aria-label="Filter">
+      <span class="step-tag">2 · Zoom &amp; filter</span>
+      <label class="filter-control">
+        Population ≥
+        <input id="popFilter" type="range" step="0.05">
+        <output id="popFilterValue" for="popFilter"></output>
+      </label>
+      <label class="filter-control">
+        Unemployment ≥
+        <input id="unempFilter" type="range" step="0.5">
+        <output id="unempFilterValue" for="unempFilter"></output>
+      </label>
+      <span id="filterCount" class="filter-count"></span>
+      <button id="resetFilters" class="link-button" type="button">Reset filters</button>
+    </div>
+    <div class="step" aria-label="Details on demand">
+      <span class="step-tag">3 · Details on demand</span>
+      <span class="kpi-secondary">hover = details · click = select</span>
+    </div>
+  </div>
+
+  <main class="dashboard">
+    <section class="panel map-panel">
+      <div class="panel-heading">
+        <h2 id="mapTitle">Where people live and where unemployment is high</h2>
+        <p class="how-to-read">
+          Circle <b>area</b> = population, circle <b>colour</b> = unemployment rate
+          (light = low, dark = high). Big circles are drawn first so small ones stay visible.
+          Hover for details, click to select. The fisheye lens magnifies the area under the mouse.
+        </p>
+      </div>
+      <div class="lens-controls">
+        <button id="lensButton" type="button" aria-pressed="false">Fisheye lens: off</button>
+        <label>
+          Shape
+          <select id="lensShapeSelect" disabled>
+            <option value="rectangle">Rectangle</option>
+            <option value="circle">Circle</option>
+          </select>
+        </label>
+        <label>
+          Magnification <output id="lensMagnificationValue">×3</output>
+          <input id="lensMagnificationInput" type="range" min="1.5" max="6" step="0.5" value="3" disabled>
+        </label>
+        <label>
+          Size
+          <input id="lensSizeInput" type="range" min="70" max="200" step="10" value="120" disabled>
+        </label>
+      </div>
+      <div class="map-stage">
+        <div id="detailDiv" aria-hidden="true"></div>
+        <div id="viewDiv"></div>
+        <canvas id="lensCanvas"></canvas>
+        <div id="mapLegend" class="map-legend" aria-label="Map legend"></div>
+      </div>
+      <p class="selection-info">Selected wilaya: none</p>
+    </section>
+
+    <section id="barPanel" class="panel bar-panel">
+      <div class="panel-heading">
+        <h2 id="chartTitle">Population by wilaya</h2>
+        <p class="how-to-read" id="barHowTo">
+          Ranked from highest to lowest; the dashed line is the average of the 10 wilayas.
+          Click a bar to select a wilaya and zoom the map to it.
+        </p>
+      </div>
+      <div id="chart"></div>
+      <p class="selection-info">Selected wilaya: none</p>
+    </section>
+
+    <section id="piePanel" class="panel pie-panel" hidden>
+      <div class="panel-heading">
+        <h2 id="pieTitle">Population distribution</h2>
+        <p class="how-to-read">
+          Share of the population of the wilayas shown, largest slice first, clockwise
+          from the top. Click a slice or its label.
+        </p>
+      </div>
+      <div id="pieChart"></div>
+      <p class="selection-info">Selected wilaya: none</p>
+    </section>
+
+    <section id="bubblePanel" class="panel bubble-panel" hidden>
+      <div class="panel-heading">
+        <h2 id="bubbleTitle">Unemployment from west to east</h2>
+        <p class="how-to-read">
+          One bubble per wilaya: horizontal position = longitude (west → east),
+          height = unemployment rate, area = population. Click a bubble to select a
+          wilaya and zoom the map to it.
+        </p>
+      </div>
+      <div id="bubbleChart"></div>
+      <p class="selection-info">Selected wilaya: none</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>
+      Teaching dataset only. Population and unemployment values are illustrative,
+      not official statistics (including the added wilayas Batna and Ouargla).
+      Coordinates are approximate city-centre locations.
+    </p>
+  </footer>
+
+  <!-- One tooltip shared by the map and every chart -->
+  <div id="tooltip" class="tooltip" role="status" aria-live="polite"></div>
+
+  <!-- Application JavaScript -->
+  <script type="module">
+    // =========================================================
+    // ENHANCED VERSION — what changed and which course principle
+    // drove each change (details in the README note next to this file):
+    //  * Shneiderman's mantra (C3): overview numbers, then dynamic
+    //    range filters + zoom, then details on demand (hover tooltip).
+    //  * Geographic visualisation (Geo): the map becomes a proportional
+    //    symbol ("bubble") map, circle AREA ∝ population (r ∝ √value),
+    //    big circles drawn first, plus a size key and a colour key.
+    //  * Data types & colour (C3): population and unemployment are
+    //    quantitative (ratio) data, so they get SEQUENTIAL palettes
+    //    (light = low, dark = high, one hue each). The categorical
+    //    "one colour per wilaya" palette is still available.
+    //  * Perception (C2): 10 identity colours exceed short-term memory
+    //    (5 to 9 items); direct labels replace colour look-ups, and the
+    //    selection pops out preattentively (dark outline + others faded).
+    //  * Good practices (C1): message titles that state the finding,
+    //    direct labels on the map, an "average" annotation on the chart.
+    // =========================================================
+
+    // =========================================================
+    // 1. IMPORT ARCGIS MODULES DIRECTLY FROM THE ARCGIS CDN
+    // =========================================================
+
+    import EsriMap from "https://js.arcgis.com/5.2/@arcgis/core/Map.js";
+    import MapView from "https://js.arcgis.com/5.2/@arcgis/core/views/MapView.js";
+    import GraphicsLayer from "https://js.arcgis.com/5.2/@arcgis/core/layers/GraphicsLayer.js";
+    import Graphic from "https://js.arcgis.com/5.2/@arcgis/core/Graphic.js";
+    import Point from "https://js.arcgis.com/5.2/@arcgis/core/geometry/Point.js";
+    import SimpleMarkerSymbol from "https://js.arcgis.com/5.2/@arcgis/core/symbols/SimpleMarkerSymbol.js";
+    import TextSymbol from "https://js.arcgis.com/5.2/@arcgis/core/symbols/TextSymbol.js";
+    import Extent from "https://js.arcgis.com/5.2/@arcgis/core/geometry/Extent.js";
+    import * as reactiveUtils from "https://js.arcgis.com/5.2/@arcgis/core/core/reactiveUtils.js";
+
+    // D3.js was loaded above as a normal CDN script.
+    const d3 = window.d3;
+
+    // =========================================================
+    // 2. DATA  (unchanged — illustrative teaching data)
+    // =========================================================
+
+    const data = [
+      { wilaya: "Algiers",     longitude:  3.0588, latitude: 36.7538, population: 3.00, unemployment: 11.0 },
+      { wilaya: "Oran",        longitude: -0.6417, latitude: 35.6971, population: 1.60, unemployment: 12.5 },
+      { wilaya: "Constantine", longitude:  6.6147, latitude: 36.3650, population: 0.95, unemployment: 13.0 },
+      { wilaya: "Annaba",      longitude:  7.7667, latitude: 36.9000, population: 0.65, unemployment: 10.5 },
+      { wilaya: "Tlemcen",     longitude: -1.3167, latitude: 34.8828, population: 0.75, unemployment: 14.0 },
+      { wilaya: "Bejaia",      longitude:  5.0667, latitude: 36.7500, population: 0.90, unemployment:  9.5 },
+      { wilaya: "Setif",       longitude:  5.4000, latitude: 36.1900, population: 1.00, unemployment: 12.0 },
+      { wilaya: "Ghardaia",    longitude:  3.6736, latitude: 32.4902, population: 0.45, unemployment:  8.5 },
+      { wilaya: "Batna",       longitude:  6.1739, latitude: 35.5559, population: 1.20, unemployment: 13.5 },
+      { wilaya: "Ouargla",     longitude:  5.3250, latitude: 31.9539, population: 0.65, unemployment: 15.0 }
+    ];
+
+    // =========================================================
+    // 3. STATE, FORMATS, RANKS AND COLOURS
+    // =========================================================
+
+    let selectedWilaya = null;
+    let hoveredWilaya = null;
+    let currentMetric = "population";
+    let colorMode = "value";          // "value" (sequential) or "identity" (categorical)
+    let currentChart = "bar";
+    const filters = { population: 0, unemployment: 0 };
+
+    const metricSelect = document.getElementById("metricSelect");
+    const chartTitle = document.getElementById("chartTitle");
+    const clearButton = document.getElementById("clearButton");
+    const selectionInfos = document.querySelectorAll(".selection-info");
+    const tooltip = document.getElementById("tooltip");
+
+    const formatPopulation = d3.format(".2f");
+    const formatRate = d3.format(".1f");
+    const formatPercent = d3.format(".0%");
+
+    const MEAN = {
+      population: d3.mean(data, d => d.population),
+      unemployment: d3.mean(data, d => d.unemployment)
+    };
+    const TOTAL_POPULATION = d3.sum(data, d => d.population);
+
+    // Rank of each wilaya (1 = highest) for each indicator, over all 10.
+    const rankOf = {};
+    ["population", "unemployment"].forEach(function (key) {
+      rankOf[key] = new Map(
+        [...data].sort((a, b) => b[key] - a[key]).map((d, i) => [d.wilaya, i + 1])
+      );
+    });
+
+    // Wilayas that pass the two range filters (dynamic queries).
+    function isVisible(d) {
+      return d.population >= filters.population - 1e-9 &&
+             d.unemployment >= filters.unemployment - 1e-9;
+    }
+
+    function visibleData() {
+      return data.filter(isVisible);
+    }
+
+    // ---------- Colour (course C3: choose the palette from the data type) ----------
+    //
+    // Population and unemployment are QUANTITATIVE (ratio) attributes:
+    // the course recommends luminance (light -> dark) for ordered data
+    // and hue for categories. Each indicator gets ONE hue, so the colour
+    // also tells WHICH indicator is shown: blue = population,
+    // orange = unemployment. Single-hue ramps from ColorBrewer
+    // (colorbrewer2.org, recommended in the course) stay readable for
+    // colour-blind readers, because they vary in lightness.
+    // The light end of each ramp is cut (0.25 / 0.3) so that the
+    // smallest values stay visible on the white/grey background.
+    const populationColor = d3.scaleSequentialSqrt(t => d3.interpolateBlues(0.3 + 0.7 * t))
+      .domain([0, d3.max(data, d => d.population)]);
+
+    const unemploymentColor = d3.scaleSequential(t => d3.interpolateOranges(0.25 + 0.75 * t))
+      .domain([Math.floor(d3.min(data, d => d.unemployment)), Math.ceil(d3.max(data, d => d.unemployment))]);
+
+    // Categorical palette, kept from the original version ("Wilaya" mode):
+    // a nominal attribute -> distinct hues of similar weight.
+    const identityColor = d3.scaleOrdinal()
+      .domain(data.map(d => d.wilaya))
+      .range(d3.schemeTableau10);
+
+    // Colour of a wilaya for a given indicator, in the current mode.
+    function fillFor(d, indicator) {
+      if (colorMode === "identity") return identityColor(d.wilaya);
+      return indicator === "population"
+        ? populationColor(d.population)
+        : unemploymentColor(d.unemployment);
+    }
+
+    // Dark text on light fills, white text on dark fills (luminance contrast).
+    function textColorOn(fill) {
+      return d3.lab(fill).l > 62 ? "#1d2939" : "#ffffff";
+    }
+
+    // Colour used to outline the selected / hovered element in every view.
+    const HIGHLIGHT_COLOR = "#1d2939";
+
+    // =========================================================
+    // 4. DETAILS ON DEMAND: one tooltip for every view
+    // =========================================================
+
+    function comparisonText(value, mean, unit) {
+      const diff = value - mean;
+      if (Math.abs(diff) < 0.05) return "at the average";
+      return `${formatRate(Math.abs(diff))}${unit} ${diff > 0 ? "above" : "below"} average`;
+    }
+
+    function detailsHtml(d) {
+      const n = data.length;
+      return (
+        `Population: <b>${formatPopulation(d.population)} M</b>` +
+        ` <span class="tt-muted">· rank ${rankOf.population.get(d.wilaya)}/${n}` +
+        ` · ${formatPercent(d.population / TOTAL_POPULATION)} of the 10 wilayas</span><br>` +
+        `Unemployment: <b>${formatRate(d.unemployment)}%</b>` +
+        ` <span class="tt-muted">· rank ${rankOf.unemployment.get(d.wilaya)}/${n}` +
+        ` · ${comparisonText(d.unemployment, MEAN.unemployment, " pt")}` +
+        ` (${formatRate(MEAN.unemployment)}%)</span>`
+      );
+    }
+
+    function showTooltip(d, clientX, clientY, swatchColor) {
+      tooltip.innerHTML =
+        `<div class="tt-name"><span class="tt-swatch" style="background:${swatchColor}"></span>${d.wilaya}</div>` +
+        detailsHtml(d) +
+        `<div class="tt-hint">${d.wilaya === selectedWilaya ? "Selected" : "Click to select and zoom the map"}</div>`;
+      tooltip.classList.add("visible");
+
+      // Keep the tooltip inside the window.
+      const box = tooltip.getBoundingClientRect();
+      let x = clientX + 14;
+      let y = clientY + 14;
+      if (x + box.width > window.innerWidth - 8) x = clientX - box.width - 14;
+      if (y + box.height > window.innerHeight - 8) y = clientY - box.height - 14;
+      tooltip.style.left = Math.max(8, x) + "px";
+      tooltip.style.top = Math.max(8, y) + "px";
+    }
+
+    function hideTooltip() {
+      tooltip.classList.remove("visible");
+    }
+
+    // Linked hover (brushing): hovering a wilaya in one view highlights
+    // it in all the others, including the map.
+    function setHover(wilayaName) {
+      if (hoveredWilaya === wilayaName) return;
+      hoveredWilaya = wilayaName;
+      applyHover();
+    }
+
+    // Attach hover + click behaviour to any D3 selection of marks.
+    function linkMarks(selection, getRecord, getColor) {
+      selection
+        .on("mouseenter", function (event, d) {
+          setHover(getRecord(d).wilaya);
+        })
+        .on("mousemove", function (event, d) {
+          showTooltip(getRecord(d), event.clientX, event.clientY, getColor(d));
+        })
+        .on("mouseleave", function () {
+          setHover(null);
+          hideTooltip();
+        })
+        .on("click", function (event, d) {
+          const record = getRecord(d);
+          selectWilaya(record.wilaya);
+          zoomToWilaya(record.wilaya);   // a chart selection zooms the map
+          showTooltip(record, event.clientX, event.clientY, getColor(d));
+        });
+    }
+
+    // =========================================================
+    // 5. THE ARCGIS MAP — PROPORTIONAL SYMBOL ("BUBBLE") MAP
+    //
+    // Course (Geo, "la carte à bulles"): a circle on each place, its
+    // SIZE encodes a quantity. Golden rule: the AREA must be
+    // proportional to the value, so radius ∝ √value (d3.scaleSqrt).
+    // Other traps handled: overlapping bubbles (the biggest are added
+    // first so small ones stay on top, fill is slightly transparent).
+    // A choropleth is not possible here (no wilaya polygons), and it
+    // would wrongly favour large wilayas anyway.
+    //
+    // The two indicators are shown at once: area = population (a
+    // count), colour = unemployment (a rate) — the map is the overview.
+    // =========================================================
+
+    const MAP_MAX_RADIUS = 22;     // px, for the most populated wilaya
+    const PX_TO_PT = 0.75;         // ArcGIS symbol sizes are in points
+
+    const mapRadius = d3.scaleSqrt()
+      .domain([0, d3.max(data, d => d.population)])
+      .range([0, MAP_MAX_RADIUS]);
+
+    const markersLayer = new GraphicsLayer({ title: "Algerian wilayas" });
+    const labelsLayer = new GraphicsLayer({ title: "Wilaya names" });
+
+    // A light grey basemap: the geographic context recedes and the data
+    // (coloured circles) gets the strongest luminance contrast.
+    const map = new EsriMap({
+      basemap: "gray-vector",
+      layers: [markersLayer, labelsLayer]
+    });
+
+    const view = new MapView({
+      container: "viewDiv",
+      map: map,
+      center: [3, 34.5],
+      zoom: 5
+    });
+
+    const graphicByWilaya = new Map();
+    const labelByWilaya = new Map();
+
+    // state: "normal" | "hovered" | "selected" | "dimmed"
+    function createMarkerSymbol(d, state) {
+      const fill = d3.color(fillFor(d, "unemployment"));
+      fill.opacity = state === "dimmed" ? 0.25 : 0.88;
+      const radius = mapRadius(d.population) + (state === "selected" ? 3 : 0);
+      return new SimpleMarkerSymbol({
+        style: "circle",
+        color: fill.formatRgb(),
+        size: 2 * radius * PX_TO_PT,
+        outline: {
+          color: state === "selected" || state === "hovered"
+            ? HIGHLIGHT_COLOR
+            : state === "dimmed" ? [255, 255, 255, 0.4] : [255, 255, 255, 0.95],
+          width: state === "selected" ? 3 : state === "hovered" ? 2 : 1.2
+        }
+      });
+    }
+
+    // Biggest first: small circles are drawn on top of big ones.
+    [...data].sort((a, b) => b.population - a.population).forEach(function (d) {
+      const point = new Point({ longitude: d.longitude, latitude: d.latitude });
+
+      const marker = new Graphic({
+        geometry: point,
+        symbol: createMarkerSymbol(d, "normal"),
+        // No popup: the shared tooltip gives the details on hover (same
+        // behaviour as the charts), and the default popup highlight would
+        // compete with our own selection outline.
+        attributes: { wilaya: d.wilaya, population: d.population, unemployment: d.unemployment }
+      });
+      markersLayer.add(marker);
+      graphicByWilaya.set(d.wilaya, marker);
+
+      // Direct label (course C1: label the marks instead of a colour legend).
+      const label = new Graphic({ geometry: point, symbol: labelSymbol(d, "right", false) });
+      labelsLayer.add(label);
+      labelByWilaya.set(d.wilaya, label);
+    });
+
+    function labelSymbol(d, side, isSelected, isFaded = false) {
+      const gap = mapRadius(d.population) + (isSelected ? 6 : 3);
+      const placement = {
+        right: { h: "left",   v: "middle", x:  gap, y: 0 },
+        left:  { h: "right",  v: "middle", x: -gap, y: 0 },
+        above: { h: "center", v: "bottom", x: 0,    y:  gap },
+        below: { h: "center", v: "top",    x: 0,    y: -gap }
+      }[side];
+      return new TextSymbol({
+        text: d.wilaya,
+        color: isFaded ? [29, 41, 57, 0.35] : [29, 41, 57, 1],
+        haloColor: isFaded ? [255, 255, 255, 0.4] : [255, 255, 255, 1],
+        haloSize: 1.5,
+        horizontalAlignment: placement.h,
+        verticalAlignment: placement.v,
+        xoffset: placement.x * PX_TO_PT,
+        yoffset: placement.y * PX_TO_PT,
+        font: { size: isSelected ? 10 : 8.5, weight: "bold" }
+      });
+    }
+
+    // ---------- Label placement without overlaps ----------
+    // Same greedy idea as the bubble-chart labels: for each wilaya, try
+    // right / left / above / below its circle (in screen pixels) and
+    // keep the first position that hits no other label or circle.
+    // Re-run each time the map stops moving (positions change with zoom).
+    const MAP_LABEL_CHAR = 6.2;
+    const MAP_LABEL_HEIGHT = 12;
+    const labelSide = new Map();
+
+    function placeMapLabels() {
+      if (!view.ready) return;
+      const rows = visibleData();
+      const circles = rows.map(d => {
+        const p = view.toScreen(new Point({ longitude: d.longitude, latitude: d.latitude }));
+        return p ? { d, x: p.x, y: p.y, r: mapRadius(d.population) } : null;
+      }).filter(Boolean);
+
+      const boxes = [];
+      const hitsBox = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+      const hitsCircle = (box, c) => {
+        const nx = Math.max(box.x0, Math.min(c.x, box.x1));
+        const ny = Math.max(box.y0, Math.min(c.y, box.y1));
+        return (nx - c.x) ** 2 + (ny - c.y) ** 2 < c.r ** 2;
+      };
+
+      [...circles].sort((a, b) => b.r - a.r).forEach(function (c) {
+        const w = c.d.wilaya.length * MAP_LABEL_CHAR;
+        const h = MAP_LABEL_HEIGHT;
+        const g = c.r + 3;
+        const candidates = {
+          right: { x0: c.x + g, x1: c.x + g + w, y0: c.y - h / 2, y1: c.y + h / 2 },
+          left:  { x0: c.x - g - w, x1: c.x - g, y0: c.y - h / 2, y1: c.y + h / 2 },
+          above: { x0: c.x - w / 2, x1: c.x + w / 2, y0: c.y - g - h, y1: c.y - g },
+          below: { x0: c.x - w / 2, x1: c.x + w / 2, y0: c.y + g, y1: c.y + g + h }
+        };
+        let best = "right";
+        let bestConflicts = Infinity;
+        for (const [side, box] of Object.entries(candidates)) {
+          let conflicts = 0;
+          if (box.x0 < 0 || box.x1 > view.width || box.y0 < 0 || box.y1 > view.height) conflicts += 1;
+          boxes.forEach(other => { if (hitsBox(box, other)) conflicts += 2; });
+          circles.forEach(o => { if (o !== c && hitsCircle(box, o)) conflicts += 1; });
+          if (conflicts < bestConflicts) { best = side; bestConflicts = conflicts; }
+          if (conflicts === 0) break;
+        }
+        boxes.push(candidates[best]);
+        labelSide.set(c.d.wilaya, best);
+      });
+
+      refreshMapLabels();
+    }
+
+    function refreshMapLabels() {
+      const hasSelection = selectedWilaya !== null;
+      data.forEach(function (d) {
+        const label = labelByWilaya.get(d.wilaya);
+        const isSelected = d.wilaya === selectedWilaya;
+        label.visible = isVisible(d);
+        const isFaded = hasSelection && !isSelected && d.wilaya !== hoveredWilaya;
+        label.symbol = labelSymbol(d, labelSide.get(d.wilaya) || "right", isSelected, isFaded);
+      });
+    }
+
+    function markerState(d) {
+      if (d.wilaya === selectedWilaya) return "selected";
+      if (d.wilaya === hoveredWilaya) return "hovered";
+      return selectedWilaya !== null ? "dimmed" : "normal";
+    }
+
+    function refreshMapSymbols() {
+      data.forEach(function (d) {
+        const marker = graphicByWilaya.get(d.wilaya);
+        marker.visible = isVisible(d);
+        marker.symbol = createMarkerSymbol(d, markerState(d));
+      });
+      refreshMapLabels();
+    }
+
+    // Helper: zoom the map to a wilaya.
+    function zoomToWilaya(wilayaName) {
+      const d = data.find(item => item.wilaya === wilayaName);
+      if (!d) return;
+      view.goTo({ center: [d.longitude, d.latitude], zoom: 7 }, { duration: 800 })
+        .catch(function (error) {
+          if (error.name !== "AbortError") console.error(error);
+        });
+    }
+
+    // Helper: zoom to the wilayas that pass the filters (or all of them),
+    // with a margin so that the circles at the edges stay fully visible.
+    function zoomToVisible() {
+      const rows = visibleData();
+      if (rows.length === 0) return;
+      if (rows.length === 1) { zoomToWilaya(rows[0].wilaya); return; }
+      const [xmin, xmax] = d3.extent(rows, d => d.longitude);
+      const [ymin, ymax] = d3.extent(rows, d => d.latitude);
+      const extent = new Extent({
+        xmin, xmax, ymin, ymax, spatialReference: { wkid: 4326 }
+      }).expand(1.6);
+      view.goTo(extent, { duration: 800 })
+        .then(() => {
+          // Two close wilayas: do not zoom in further than a single wilaya.
+          if (view.zoom > 7) return view.goTo({ zoom: 7 }, { duration: 300 });
+        })
+        .catch(function () {});
+    }
+
+    // ---------- Map legend: size key + colour key ----------
+    // Course (Geo): a bubble map needs reference circles to be read;
+    // a colour ramp tells what light and dark mean.
+    function renderMapLegend() {
+      const legend = d3.select("#mapLegend");
+      legend.selectAll("*").remove();
+      const svg = legend.append("svg").attr("width", 236).attr("height", 70);
+
+      // Size key: nested circles, on the SAME scale as the map.
+      const sizes = [0.5, 1.5, 3];
+      const sizeKey = svg.append("g").attr("class", "legend-size")
+        .attr("transform", `translate(${MAP_MAX_RADIUS + 2},66)`);
+      svg.append("text").attr("class", "legend-title").attr("x", 0).attr("y", 10).text("Population");
+      sizeKey.selectAll("circle").data(sizes).join("circle")
+        .attr("cy", v => -mapRadius(v)).attr("r", v => mapRadius(v));
+      sizeKey.selectAll("line").data(sizes).join("line")
+        .attr("x1", 0).attr("x2", MAP_MAX_RADIUS + 6)
+        .attr("y1", v => -2 * mapRadius(v)).attr("y2", v => -2 * mapRadius(v));
+      sizeKey.selectAll("text").data(sizes).join("text")
+        .attr("class", "legend-text")
+        .attr("x", MAP_MAX_RADIUS + 9).attr("y", v => -2 * mapRadius(v)).attr("dy", "0.35em")
+        .text(v => v + " M");
+
+      const colorKey = svg.append("g").attr("transform", "translate(100,0)");
+      if (colorMode === "identity") {
+        colorKey.append("text").attr("class", "legend-title").attr("y", 10).text("Colour = wilaya");
+        colorKey.append("text").attr("class", "legend-text").attr("y", 28).text("(names written on the map)");
+        return;
+      }
+
+      // Colour key: continuous ramp of the unemployment scale.
+      const rampWidth = 126;
+      const [u0, u1] = unemploymentColor.domain();
+      const x = d3.scaleLinear().domain([u0, u1]).range([0, rampWidth]);
+      colorKey.append("text").attr("class", "legend-title").attr("y", 10).text("Unemployment rate");
+      const gradientId = "unemploymentRamp";
+      const gradient = svg.append("defs").append("linearGradient").attr("id", gradientId);
+      d3.range(0, 1.0001, 0.1).forEach(t =>
+        gradient.append("stop").attr("offset", t).attr("stop-color", unemploymentColor(u0 + t * (u1 - u0))));
+      colorKey.append("rect").attr("y", 18).attr("width", rampWidth).attr("height", 10)
+        .attr("rx", 2).attr("fill", `url(#${gradientId})`);
+      colorKey.selectAll(".tick").data(x.ticks(4)).join("text")
+        .attr("class", "legend-text").attr("x", v => x(v)).attr("y", 40)
+        .attr("text-anchor", "middle").text(v => v + "%");
+      colorKey.append("text").attr("class", "legend-text").attr("y", 58)
+        .text("light = low · dark = high");
+    }
+
+    // =========================================================
+    // 6. D3 BAR CHART — HORIZONTAL, SORTED, WITH AN AVERAGE LINE
+    //
+    // Position along a common scale is the most precise visual
+    // variable (course C3), so the bar chart is the place to compare
+    // values. The x scale stays fixed on the 10 wilayas when filters
+    // change, so lengths remain comparable between filter states.
+    // =========================================================
+
+    const width = 650;
+    const height = 400;
+    const margin = { top: 24, right: 60, bottom: 48, left: 95 };
+    const innerWidth = width - margin.left - margin.right;
+    const innerHeight = height - margin.top - margin.bottom;
+
+    const svg = d3.select("#chart")
+      .append("svg")
+      .attr("viewBox", `0 0 ${width} ${height}`)
+      .attr("role", "img")
+      .attr("aria-label", "Comparison of indicators by wilaya");
+
+    const chartGroup = svg.append("g")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    const yScale = d3.scaleBand().domain(data.map(d => d.wilaya)).range([0, innerHeight]).padding(0.2);
+    const xScale = d3.scaleLinear().range([0, innerWidth]);
+
+    const gridGroup = chartGroup.append("g").attr("class", "grid");
+    const xAxisGroup = chartGroup.append("g").attr("class", "axis")
+      .attr("transform", `translate(0,${innerHeight})`);
+    const yAxisGroup = chartGroup.append("g").attr("class", "axis");
+
+    const xAxisLabel = chartGroup.append("text")
+      .attr("class", "axis-label")
+      .attr("x", innerWidth / 2)
+      .attr("y", innerHeight + 40)
+      .attr("text-anchor", "middle");
+
+    const bars = chartGroup.selectAll(".bar")
+      .data(data)
+      .join("rect")
+      .attr("class", "bar")
+      .attr("x", 0)
+      .attr("y", d => yScale(d.wilaya))
+      .attr("height", yScale.bandwidth())
+      .attr("width", 0)
+      .attr("rx", 3)
+      .attr("fill", d => fillFor(d, currentMetric));
+
+    linkMarks(bars, d => d, d => fillFor(d, currentMetric));
+
+    const barValues = chartGroup.selectAll(".bar-value")
+      .data(data)
+      .join("text")
+      .attr("class", "bar-value")
+      .attr("x", 0)
+      .attr("y", d => yScale(d.wilaya) + yScale.bandwidth() / 2)
+      .attr("dy", "0.35em");
+
+    // Annotation ON the chart (course C1): the average of the 10 wilayas.
+    const barMeanLine = chartGroup.append("line").attr("class", "bar-mean-line")
+      .attr("y1", -6).attr("y2", innerHeight);
+    const barMeanLabel = chartGroup.append("text").attr("class", "bar-mean-label")
+      .attr("y", -10).attr("text-anchor", "middle");
+
+    const barEmptyMessage = chartGroup.append("text").attr("class", "empty-message")
+      .attr("x", innerWidth / 2).attr("y", innerHeight / 2)
+      .text("No wilaya matches the filters");
+
+    // =========================================================
+    // 7. D3 PIE CHART — rebuilt when the filters change
+    //
+    // Slices are sorted from largest to smallest, starting at 12
+    // o'clock: the ranking reads clockwise, like the sorted bars.
+    // Direct labels, no legend (course C1).
+    // =========================================================
+
+    const pieWidth = 480;
+    const pieHeight = 300;
+    const radius = 112;
+
+    const pieSvg = d3.select("#pieChart")
+      .append("svg")
+      .attr("viewBox", `0 0 ${pieWidth} ${pieHeight}`)
+      .attr("role", "img")
+      .attr("aria-label", "Population distribution across wilayas");
+
+    const pieGroup = pieSvg.append("g")
+      .attr("transform", `translate(${pieWidth / 2},${pieHeight / 2})`);
+
+    const pie = d3.pie()
+      .value(d => d.population)
+      .sort((a, b) => b.population - a.population);
+
+    const arc = d3.arc().innerRadius(0).outerRadius(radius);
+    const INSIDE_LABEL_RADIUS = radius * 0.62;
+    const labelArc = d3.arc().innerRadius(INSIDE_LABEL_RADIUS).outerRadius(INSIDE_LABEL_RADIUS);
+    const PIE_CHAR_WIDTH = 6.4;
+
+    function fitsInside(d) {
+      const angle = d.endAngle - d.startAngle;
+      const textWidth = d.data.wilaya.length * PIE_CHAR_WIDTH;
+      return angle >= 0.45 && textWidth <= angle * INSIDE_LABEL_RADIUS * 1.15;
+    }
+
+    function sliceOffset(d) {
+      if (d.data.wilaya !== selectedWilaya) return [0, 0];
+      const [x, y] = arc.centroid(d);
+      const length = Math.hypot(x, y) || 1;
+      return [(x / length) * 10, (y / length) * 10];
+    }
+
+    const sliceLayer = pieGroup.append("g");
+    const labelLayer = pieGroup.append("g");
+    const pieEmptyMessage = pieGroup.append("text").attr("class", "empty-message")
+      .text("No wilaya matches the filters");
+
+    let slices = sliceLayer.selectAll(".slice");
+    let pieLabels = labelLayer.selectAll(".pie-label");
+
+    function spreadLabels(labels) {
+      const gap = 14;
+      const minY = -pieHeight / 2 + 10;
+      const maxY = pieHeight / 2 - 10;
+      labels.sort((a, b) => a.y - b.y);
+      labels.forEach((label, i) => {
+        label.y = Math.max(label.y, i > 0 ? labels[i - 1].y + gap : minY);
+      });
+      for (let i = labels.length - 1; i >= 0; i--) {
+        const limit = i < labels.length - 1 ? labels[i + 1].y - gap : maxY;
+        labels[i].y = Math.min(labels[i].y, limit);
+      }
+    }
+
+    function renderPie() {
+      const rows = visibleData();
+      sliceLayer.selectAll("*").remove();
+      labelLayer.selectAll("*").remove();
+      pieEmptyMessage.attr("display", rows.length ? "none" : null);
+
+      const pieData = pie(rows);
+      const total = d3.sum(rows, d => d.population);
+      const percentOf = d => formatPercent(d.data.population / total);
+      const sliceColor = d => fillFor(d.data, "population");
+
+      slices = sliceLayer.selectAll(".slice")
+        .data(pieData)
+        .join("path")
+        .attr("class", "slice")
+        .attr("d", arc)
+        .attr("fill", sliceColor);
+      linkMarks(slices, d => d.data, sliceColor);
+
+      const outsideLabels = pieData.filter(d => !fitsInside(d)).map(function (d) {
+        const middle = (d.startAngle + d.endAngle) / 2;
+        const dirX = Math.sin(middle);
+        const dirY = -Math.cos(middle);
+        const side = dirX >= 0 ? 1 : -1;
+        return {
+          datum: d,
+          side,
+          start: [dirX * (radius + 2), dirY * (radius + 2)],
+          elbow: [dirX * (radius + 14), dirY * (radius + 14)],
+          y: dirY * (radius + 14)
+        };
+      });
+      spreadLabels(outsideLabels.filter(l => l.side > 0));
+      spreadLabels(outsideLabels.filter(l => l.side < 0));
+      const outsideByWilaya = new Map(outsideLabels.map(l => [l.datum.data.wilaya, l]));
+
+      pieLabels = labelLayer.selectAll(".pie-label")
+        .data(pieData)
+        .join("g")
+        .attr("class", "pie-label");
+      linkMarks(pieLabels, d => d.data, sliceColor);
+
+      pieLabels.each(function (d) {
+        const group = d3.select(this);
+        const outside = outsideByWilaya.get(d.data.wilaya);
+
+        if (!outside) {
+          const [x, y] = labelArc.centroid(d);
+          const text = group.append("text")
+            .attr("class", "slice-label")
+            .attr("transform", `translate(${x},${y})`)
+            .style("fill", textColorOn(sliceColor(d)));
+          text.append("tspan").attr("x", 0).attr("dy", "-0.2em").text(d.data.wilaya);
+          text.append("tspan").attr("class", "pct").attr("x", 0).attr("dy", "1.2em").text(percentOf(d));
+          return;
+        }
+
+        const labelX = outside.side * (radius + 30);
+        group.append("polyline")
+          .attr("class", "leader")
+          .attr("points", [outside.start, outside.elbow, [outside.side * (radius + 26), outside.y]]
+            .map(p => p.join(",")).join(" "));
+        const text = group.append("text")
+          .attr("class", "slice-label outside")
+          .attr("x", labelX)
+          .attr("y", outside.y)
+          .attr("dy", "0.35em")
+          .style("text-anchor", outside.side > 0 ? "start" : "end");
+        text.append("tspan").text(d.data.wilaya + " ");
+        text.append("tspan").attr("class", "pct").text(percentOf(d));
+      });
+    }
+
+    // =========================================================
+    // 8. D3 BUBBLE CHART (unchanged layout; colour now = unemployment
+    //    in "Values" mode, the same scale as on the map)
+    // =========================================================
+
+    const bubbleWidth = 650;
+    const bubbleHeight = 400;
+    const bubbleMargin = { top: 30, right: 140, bottom: 55, left: 60 };
+    const bubbleInnerWidth = bubbleWidth - bubbleMargin.left - bubbleMargin.right;
+    const bubbleInnerHeight = bubbleHeight - bubbleMargin.top - bubbleMargin.bottom;
+
+    const bubbleSvg = d3.select("#bubbleChart")
+      .append("svg")
+      .attr("viewBox", `0 0 ${bubbleWidth} ${bubbleHeight}`)
+      .attr("role", "img")
+      .attr("aria-label", "Bubble chart of unemployment by longitude, bubble area = population");
+
+    const bubbleGroup = bubbleSvg.append("g")
+      .attr("transform", `translate(${bubbleMargin.left},${bubbleMargin.top})`);
+
+    const maxRadius = 34;
+    const longitudeExtent = d3.extent(data, d => d.longitude);
+    const bubbleX = d3.scaleLinear()
+      .domain([longitudeExtent[0] - 1, longitudeExtent[1] + 1])
+      .range([0, bubbleInnerWidth])
+      .nice();
+    const formatLongitude = d => d === 0 ? "0°" : `${Math.abs(d)}°${d < 0 ? "W" : "E"}`;
+
+    const unemploymentExtent = d3.extent(data, d => d.unemployment);
+    const bubbleY = d3.scaleLinear()
+      .domain([unemploymentExtent[0] - 1.5, unemploymentExtent[1] + 1.5])
+      .range([bubbleInnerHeight, 0])
+      .nice();
+
+    const bubbleRadius = d3.scaleSqrt()
+      .domain([0, d3.max(data, d => d.population)])
+      .range([0, maxRadius]);
+
+    bubbleGroup.append("g").attr("class", "grid")
+      .call(d3.axisLeft(bubbleY).ticks(6).tickSize(-bubbleInnerWidth).tickFormat(""));
+    bubbleGroup.append("g").attr("class", "grid")
+      .attr("transform", `translate(0,${bubbleInnerHeight})`)
+      .call(d3.axisBottom(bubbleX).ticks(7).tickSize(-bubbleInnerHeight).tickFormat(""));
+    bubbleGroup.append("g").attr("class", "axis")
+      .attr("transform", `translate(0,${bubbleInnerHeight})`)
+      .call(d3.axisBottom(bubbleX).ticks(7).tickFormat(formatLongitude));
+    bubbleGroup.append("g").attr("class", "axis")
+      .call(d3.axisLeft(bubbleY).ticks(6).tickFormat(d => d + "%"));
+
+    bubbleGroup.append("text")
+      .attr("class", "axis-label")
+      .attr("x", bubbleInnerWidth / 2)
+      .attr("y", bubbleInnerHeight + 42)
+      .attr("text-anchor", "middle")
+      .text("Longitude (west → east)");
+
+    const sizeKeyValues = [0.5, 1.5, 3];
+    const sizeKey = bubbleGroup.append("g")
+      .attr("class", "size-key")
+      .attr("transform", `translate(${bubbleInnerWidth + 58},${bubbleInnerHeight - 4})`);
+    sizeKey.append("text")
+      .attr("class", "size-key-title")
+      .attr("y", -2 * maxRadius - 12)
+      .attr("text-anchor", "middle")
+      .text("Population");
+    sizeKey.selectAll("circle").data(sizeKeyValues).join("circle")
+      .attr("cy", v => -bubbleRadius(v)).attr("r", v => bubbleRadius(v));
+    sizeKey.selectAll("line").data(sizeKeyValues).join("line")
+      .attr("x1", 0).attr("x2", maxRadius + 8)
+      .attr("y1", v => -2 * bubbleRadius(v)).attr("y2", v => -2 * bubbleRadius(v));
+    sizeKey.selectAll("text.size-key-value").data(sizeKeyValues).join("text")
+      .attr("class", "size-key-value")
+      .attr("x", maxRadius + 11)
+      .attr("y", v => -2 * bubbleRadius(v))
+      .attr("dy", "0.35em")
+      .text(v => v + " M");
+
+    bubbleGroup.append("text")
+      .attr("class", "axis-label")
+      .attr("transform", "rotate(-90)")
+      .attr("x", -bubbleInnerHeight / 2)
+      .attr("y", -44)
+      .attr("text-anchor", "middle")
+      .text("Unemployment (%)");
+
+    const meanUnemployment = MEAN.unemployment;
+    bubbleGroup.append("line")
+      .attr("class", "mean-line")
+      .attr("x1", 0).attr("x2", bubbleInnerWidth)
+      .attr("y1", bubbleY(meanUnemployment)).attr("y2", bubbleY(meanUnemployment));
+
+    const meanLabel = bubbleGroup.append("text").attr("class", "mean-label");
+
+    const bubbleGroups = bubbleGroup.append("g")
+      .selectAll(".bubble-group")
+      .data([...data].sort((a, b) => b.population - a.population))
+      .join("g")
+      .attr("class", "bubble-group")
+      .attr("transform", d => `translate(${bubbleX(d.longitude)},${bubbleY(d.unemployment)})`);
+    linkMarks(bubbleGroups, d => d, d => fillFor(d, "unemployment"));
+
+    const bubbleCirclesSel = bubbleGroups.append("circle")
+      .attr("class", "bubble")
+      .attr("r", d => bubbleRadius(d.population));
+
+    // ---------- Bubble labels without overlaps (original algorithm) ----------
+    const LABEL_CHAR_WIDTH = 6.6;
+    const LABEL_HEIGHT = 12;
+    const bubbleCircles = data.map(d => ({
+      wilaya: d.wilaya, x: bubbleX(d.longitude), y: bubbleY(d.unemployment), r: bubbleRadius(d.population)
+    }));
+    const occupiedBoxes = [];
+
+    function labelBox(candidate, width) {
+      const x0 = candidate.anchor === "middle" ? candidate.x - width / 2
+        : candidate.anchor === "start" ? candidate.x
+        : candidate.x - width;
+      return { x0, x1: x0 + width, y0: candidate.y - 10, y1: candidate.y + 2 };
+    }
+    function boxesOverlap(a, b) {
+      return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    }
+    function boxHitsCircle(box, c) {
+      const nearestX = Math.max(box.x0, Math.min(c.x, box.x1));
+      const nearestY = Math.max(box.y0, Math.min(c.y, box.y1));
+      return (nearestX - c.x) ** 2 + (nearestY - c.y) ** 2 < c.r ** 2;
+    }
+    function countConflicts(box, ownWilaya) {
+      let conflicts = 0;
+      if (box.x0 < 0 || box.x1 > bubbleInnerWidth || box.y0 < 0 || box.y1 > bubbleInnerHeight) conflicts += 1;
+      occupiedBoxes.forEach(other => { if (boxesOverlap(box, other)) conflicts += 1; });
+      bubbleCircles.forEach(c => { if (c.wilaya !== ownWilaya && boxHitsCircle(box, c)) conflicts += 1; });
+      return conflicts;
+    }
+
+    meanLabel.text(null).attr("x", bubbleInnerWidth + 6).attr("y", bubbleY(meanUnemployment));
+    meanLabel.append("tspan").attr("x", bubbleInnerWidth + 6).attr("dy", "-0.25em").text("Average");
+    meanLabel.append("tspan").attr("x", bubbleInnerWidth + 6).attr("dy", "1.15em")
+      .text(`unemployment ${meanUnemployment.toFixed(1)}%`);
+
+    const labelPlacement = new Map();
+    [...bubbleCircles].sort((a, b) => b.r - a.r).forEach(function (c) {
+      const width = c.wilaya.length * LABEL_CHAR_WIDTH;
+      const gap = 4;
+      const candidates = [
+        { x: c.x, y: c.y - c.r - gap, anchor: "middle" },
+        { x: c.x, y: c.y + c.r + gap + LABEL_HEIGHT - 2, anchor: "middle" },
+        { x: c.x + c.r + gap, y: c.y + 4, anchor: "start" },
+        { x: c.x - c.r - gap, y: c.y + 4, anchor: "end" }
+      ];
+      let best = null;
+      let bestConflicts = Infinity;
+      for (const candidate of candidates) {
+        const conflicts = countConflicts(labelBox(candidate, width), c.wilaya);
+        if (conflicts < bestConflicts) { best = candidate; bestConflicts = conflicts; }
+        if (conflicts === 0) break;
+      }
+      occupiedBoxes.push(labelBox(best, width));
+      labelPlacement.set(c.wilaya, best);
+    });
+
+    const bubbleLabels = bubbleGroup.append("g")
+      .selectAll(".bubble-label")
+      .data(data)
+      .join("text")
+      .attr("class", "bubble-label")
+      .attr("x", d => labelPlacement.get(d.wilaya).x)
+      .attr("y", d => labelPlacement.get(d.wilaya).y)
+      .attr("text-anchor", d => labelPlacement.get(d.wilaya).anchor)
+      .text(d => d.wilaya);
+
+    // =========================================================
+    // 9. MESSAGE TITLES AND OVERVIEW NUMBERS
+    // Course C1: "a title that says the message". Each title is
+    // computed from the wilayas currently shown, so it stays true
+    // when the filters change.
+    // =========================================================
+
+    const topBy = (rows, key) => rows.reduce((a, b) => (b[key] > a[key] ? b : a));
+    const bottomBy = (rows, key) => rows.reduce((a, b) => (b[key] < a[key] ? b : a));
+
+    function updateOverview() {
+      const rows = visibleData();
+      const total = d3.sum(rows, d => d.population);
+
+      document.getElementById("kpiCount").textContent =
+        rows.length === data.length ? data.length : `${rows.length} of ${data.length}`;
+      document.getElementById("kpiPopulation").textContent = formatRate(total) + " M";
+      document.getElementById("kpiUnemployment").textContent =
+        rows.length ? formatRate(d3.mean(rows, d => d.unemployment)) + "%" : "–";
+      document.getElementById("filterCount").textContent =
+        rows.length === data.length ? "" : `${rows.length} of ${data.length} wilayas shown`;
+
+      const headline = document.getElementById("headline");
+      const pieTitle = document.getElementById("pieTitle");
+      const bubbleTitle = document.getElementById("bubbleTitle");
+
+      if (rows.length === 0) {
+        headline.textContent = "No wilaya matches the filters";
+        pieTitle.textContent = bubbleTitle.textContent = "No wilaya matches the filters";
+        return;
+      }
+
+      const biggest = topBy(rows, "population");
+      const worst = topBy(rows, "unemployment");
+      const share = formatPercent(biggest.population / total);
+      headline.textContent = rows.length === 1
+        ? `${biggest.wilaya}: ${formatPopulation(biggest.population)} M people, ${formatRate(biggest.unemployment)}% unemployment`
+        : `${biggest.wilaya} holds ${share} of the population shown; ${worst.wilaya} has the highest unemployment (${formatRate(worst.unemployment)}%)`;
+
+      pieTitle.textContent = rows.length === 1
+        ? `Only ${biggest.wilaya} matches the filters`
+        : `${biggest.wilaya} alone holds ${share} of the population shown`;
+
+      // West -> east trend: Pearson correlation between longitude and rate.
+      const r = rows.length > 2
+        ? d3.sum(rows, d => (d.longitude - d3.mean(rows, e => e.longitude)) *
+                            (d.unemployment - d3.mean(rows, e => e.unemployment))) /
+          Math.sqrt(d3.sum(rows, d => (d.longitude - d3.mean(rows, e => e.longitude)) ** 2) *
+                    d3.sum(rows, d => (d.unemployment - d3.mean(rows, e => e.unemployment)) ** 2))
+        : 0;
+      bubbleTitle.textContent = Math.abs(r) < 0.3 || !Number.isFinite(r)
+        ? "No clear west–east pattern: high and low unemployment on both sides"
+        : r > 0
+          ? "Unemployment tends to rise from west to east"
+          : "Unemployment tends to fall from west to east";
+    }
+
+    function barTitleText(rows) {
+      if (rows.length === 0) return "No wilaya matches the filters";
+      if (currentMetric === "population") {
+        const sorted = [...rows].sort((a, b) => b.population - a.population);
+        if (sorted.length === 1) return `${sorted[0].wilaya}: ${formatPopulation(sorted[0].population)} M people`;
+        const ratio = sorted[0].population / sorted[1].population;
+        return `${sorted[0].wilaya} is the most populous (${formatPopulation(sorted[0].population)} M), ` +
+               `${ratio.toFixed(1)}× ${sorted[1].wilaya}`;
+      }
+      const hi = topBy(rows, "unemployment");
+      const lo = bottomBy(rows, "unemployment");
+      if (hi === lo) return `${hi.wilaya}: ${formatRate(hi.unemployment)}% unemployment`;
+      return `Unemployment ranges from ${formatRate(lo.unemployment)}% (${lo.wilaya}) ` +
+             `to ${formatRate(hi.unemployment)}% (${hi.wilaya})`;
+    }
+
+    // =========================================================
+    // 10. UPDATE THE BAR CHART (indicator, filters, colour mode)
+    // =========================================================
+
+    function getMetricValue(d) {
+      return d[currentMetric];
+    }
+
+    function updateChart() {
+      const isPopulation = currentMetric === "population";
+      const unit = isPopulation ? " M" : "%";
+      const rows = visibleData();
+
+      chartTitle.textContent = barTitleText(rows);
+      xAxisLabel.text(isPopulation ? "Population (millions)" : "Unemployment (%)");
+      barEmptyMessage.attr("display", rows.length ? "none" : null);
+
+      // Ranking of the wilayas shown: largest value at the top.
+      yScale.domain([...rows].sort((a, b) => getMetricValue(b) - getMetricValue(a)).map(d => d.wilaya));
+      yScale.padding(rows.length < 5 ? 0.45 : 0.2);
+
+      // Fixed domain (all 10 wilayas) so that filtering never rescales the bars.
+      xScale.domain([0, d3.max(data, getMetricValue) * 1.08]).nice();
+
+      const t = d3.transition().duration(600);
+
+      gridGroup.transition(t)
+        .call(d3.axisBottom(xScale).ticks(6).tickSize(innerHeight).tickFormat(""));
+      xAxisGroup.transition(t)
+        .call(d3.axisBottom(xScale).ticks(6).tickFormat(d => isPopulation ? d : d + "%"));
+      yAxisGroup.transition(t)
+        .call(d3.axisLeft(yScale).tickSize(0).tickPadding(8));
+
+      const yOf = d => yScale(d.wilaya) ?? innerHeight;
+
+      bars
+        .classed("filtered", d => !isVisible(d))
+        .transition(t)
+        .attr("fill", d => fillFor(d, currentMetric))
+        .attr("y", yOf)
+        .attr("height", yScale.bandwidth())
+        .attr("width", d => isVisible(d) ? xScale(getMetricValue(d)) : 0);
+
+      barValues
+        .classed("filtered", d => !isVisible(d))
+        .text(d => (isPopulation ? formatPopulation(d.population) : formatRate(d.unemployment)) + unit)
+        .transition(t)
+        .attr("x", d => xScale(getMetricValue(d)) + 5)
+        .attr("y", d => yOf(d) + yScale.bandwidth() / 2);
+
+      const mean = MEAN[currentMetric];
+      barMeanLine.transition(t).attr("x1", xScale(mean)).attr("x2", xScale(mean));
+      barMeanLabel
+        .text(`Average of 10: ${isPopulation ? formatPopulation(mean) + " M" : formatRate(mean) + "%"}`)
+        .transition(t)
+        .attr("x", xScale(mean));
+
+      updateSelection();
+    }
+
+    metricSelect.addEventListener("change", function (event) {
+      currentMetric = event.target.value;
+      updateChart();
+    });
+
+    // =========================================================
+    // 11. SYNCHRONIZE ALL VIEWS (selection, hover, filters, colours)
+    // =========================================================
+
+    function selectWilaya(wilayaName) {
+      selectedWilaya = wilayaName;
+      updateSelection();
+    }
+
+    function applyHover() {
+      const isHovered = d => d.wilaya === hoveredWilaya;
+      bars.classed("hovered", d => isHovered(d) && d.wilaya !== selectedWilaya);
+      slices.classed("hovered", d => isHovered(d.data) && d.data.wilaya !== selectedWilaya);
+      bubbleGroups.classed("hovered", d => isHovered(d) && d.wilaya !== selectedWilaya);
+      refreshMapSymbols();
+    }
+
+    function selectionMessage(record) {
+      if (!record) return "Selected wilaya: none — hover a mark for details, click to select";
+      return `<strong>${record.wilaya}</strong> — ` + detailsHtml(record).replace(/<br>/g, " &nbsp;|&nbsp; ");
+    }
+
+    function updateSelection() {
+      const hasSelection = selectedWilaya !== null;
+      const isSel = name => name === selectedWilaya;
+
+      refreshMapSymbols();
+
+      slices
+        .classed("selected", d => isSel(d.data.wilaya))
+        .classed("dimmed", d => hasSelection && !isSel(d.data.wilaya))
+        .attr("transform", d => `translate(${sliceOffset(d)})`);
+      slices.filter(d => isSel(d.data.wilaya)).raise();
+      pieLabels
+        .attr("transform", d => `translate(${sliceOffset(d)})`)
+        .classed("dimmed", d => hasSelection && !isSel(d.data.wilaya));
+
+      bubbleGroups
+        .classed("filtered", d => !isVisible(d))
+        .classed("selected", d => isSel(d.wilaya))
+        .classed("dimmed", d => hasSelection && !isSel(d.wilaya));
+      bubbleGroups.filter(d => isSel(d.wilaya)).raise();
+      bubbleCirclesSel.attr("fill", d => fillFor(d, "unemployment"));
+      bubbleLabels
+        .classed("filtered", d => !isVisible(d))
+        .classed("dimmed", d => hasSelection && !isSel(d.wilaya));
+
+      bars
+        .classed("selected", d => isSel(d.wilaya))
+        .classed("dimmed", d => hasSelection && !isSel(d.wilaya));
+
+      applyHover();
+
+      const record = data.find(d => isSel(d.wilaya));
+      selectionInfos.forEach(function (element) {
+        element.innerHTML = selectionMessage(record);
+        element.classList.toggle("active", hasSelection);
+        element.style.setProperty("--selected-color", record ? fillFor(record, "unemployment") : "#e07a3f");
+      });
+
+      // The marker symbols changed: refresh the image used by the lens.
+      scheduleLensCapture();
+    }
+
+    // Filters changed: every view shows the same subset of wilayas.
+    function applyFilters() {
+      if (selectedWilaya && !isVisible(data.find(d => d.wilaya === selectedWilaya))) {
+        selectedWilaya = null;
+        view.closePopup();
+      }
+      renderPie();
+      updateOverview();
+      updateChart();          // also calls updateSelection()
+      placeMapLabels();
+    }
+
+    function applyColorMode() {
+      renderPie();
+      renderMapLegend();
+      updateChart();
+    }
+
+    // =========================================================
+    // 12. FISHEYE LENS (unchanged from the original) DIRECTLY ON THE MAP (with real details)
+    //
+    // A lens follows the mouse over the map. It does NOT just enlarge
+    // the pixels of the map: the lens content comes from a second,
+    // hidden MapView ("detail view") that shares the same map but is
+    // zoomed in by the magnification factor around the cursor. At that
+    // zoom level ArcGIS draws MORE information (secondary roads, more
+    // place names, finer coastlines...), so the lens reveals details
+    // that are not visible at the current zoom of the main map.
+    //
+    // FLAT-TOP fisheye (Carpendale): the zoom is FLAT, not spherical.
+    //   s = position in the lens (0 = centre, 1 = border)
+    //   t = position in the map  (0 = cursor, 1 = lens border)
+    //   m = magnification, f = FLAT_FRACTION (size of the flat area)
+    //
+    //   Flat area   (s <= f): t = s / m
+    //       -> uniform zoom ×m, the map is NOT bent, distances and
+    //          shapes are preserved (like a real magnifying glass);
+    //   Border band (s >  f): t = f/m + (s - f) (1 - f/m) / (1 - f)
+    //       -> the rest of the area under the lens is compressed into
+    //          a thin band, so the lens joins the surrounding map
+    //          without any break (t = 1 when s = 1).
+    //
+    // For every pixel of the lens this function gives the map position
+    // to display there; that position is then read from the detailed
+    // image (or, while it is loading, from the image of the main map).
+    //   - Rectangular lens: applied separately on X and Y (Cartesian).
+    //   - Circular lens: applied on the distance to the centre (polar).
+    // =========================================================
+
+    const lensButton = document.getElementById("lensButton");
+    const lensShapeSelect = document.getElementById("lensShapeSelect");
+    const lensMagnificationInput = document.getElementById("lensMagnificationInput");
+    const lensMagnificationValue = document.getElementById("lensMagnificationValue");
+    const lensSizeInput = document.getElementById("lensSizeInput");
+    const lensCanvas = document.getElementById("lensCanvas");
+    const lensContext = lensCanvas.getContext("2d");
+    const detailDiv = document.getElementById("detailDiv");
+
+    // Share of the lens radius with a flat (uniform) zoom; the remaining
+    // outer band is used for the transition with the surrounding map.
+    const FLAT_FRACTION = 0.82;
+
+    let lensEnabled = false;
+    let lensImage = null;        // ImageData of the main map (fallback)
+    let lensDetail = null;       // detailed image + how to locate it
+    let lensMouse = null;        // mouse position (CSS px, relative to the map)
+    let lensFrame = null;
+    let lensCaptureTimer = null;
+    let detailTimer = null;
+    let detailRequest = 0;       // used to ignore outdated detail requests
+
+    // Hidden detail view: SAME map object (basemap + wilaya markers),
+    // no widgets, free zoom (no snapping to fixed zoom levels).
+    const detailView = new MapView({
+      container: "detailDiv",
+      map: map,
+      ui: { components: [] },
+      constraints: { snapToZoom: false, rotationEnabled: false }
+    });
+
+    // ---------- Small helpers ----------
+
+    function lensRadiiCss() {
+      const size = Number(lensSizeInput.value);
+      const isCircle = lensShapeSelect.value === "circle";
+      return { rx: size, ry: isCircle ? size : size * 0.7, isCircle };
+    }
+
+    function nextFrame() {
+      return new Promise(resolve => requestAnimationFrame(resolve));
+    }
+
+    function withTimeout(promise, milliseconds) {
+      return Promise.race([
+        promise,
+        new Promise((resolve, reject) =>
+          setTimeout(() => reject(new Error("timeout")), milliseconds))
+      ]);
+    }
+
+    // Screenshot of a MapView as raw pixels (ImageData).
+    async function screenshotPixels(mapView) {
+      const screenshot = await mapView.takeScreenshot({ format: "png" });
+      if (screenshot.data) return screenshot.data;
+
+      // Fallback: decode the PNG if raw pixels are not provided.
+      const image = new Image();
+      image.src = screenshot.dataUrl;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, canvas.width, canvas.height);
+    }
+
+    function clearLens() {
+      lensContext.clearRect(0, 0, lensCanvas.width, lensCanvas.height);
+    }
+
+    // Pre-computed half-size copies of the detailed image (mipmaps).
+    // Near the lens border the fisheye compresses the map strongly;
+    // reading there from a smoothed smaller copy avoids "noisy" pixels.
+    function buildMipmaps(imageData, count = 4) {
+      const levels = [imageData];
+      let canvas = document.createElement("canvas");
+      canvas.width = imageData.width;
+      canvas.height = imageData.height;
+      canvas.getContext("2d").putImageData(imageData, 0, 0);
+
+      for (let k = 1; k < count; k++) {
+        const next = document.createElement("canvas");
+        next.width = Math.max(1, Math.round(canvas.width / 2));
+        next.height = Math.max(1, Math.round(canvas.height / 2));
+        const context = next.getContext("2d");
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(canvas, 0, 0, next.width, next.height);
+        levels.push(context.getImageData(0, 0, next.width, next.height));
+        canvas = next;
+      }
+      return levels;
+    }
+
+    // ---------- Image of the main map (fallback while loading) ----------
+
+    function scheduleLensCapture() {
+      if (!lensEnabled) return;
+      clearTimeout(lensCaptureTimer);
+      lensCaptureTimer = setTimeout(captureMapForLens, 250);
+      // Markers or extent changed: the detailed image must be redone too.
+      scheduleDetailRefresh(300);
+    }
+
+    async function captureMapForLens() {
+      if (!lensEnabled || !view.ready || !view.stationary || view.updating) return;
+
+      try {
+        const imageData = await screenshotPixels(view);
+
+        // The map may have moved while the screenshot was taken.
+        if (!lensEnabled || !view.stationary) return;
+
+        lensImage = imageData;
+        lensCanvas.width = imageData.width;
+        lensCanvas.height = imageData.height;
+        requestLensDraw();
+      } catch (error) {
+        console.error("Fisheye lens: the map screenshot failed.", error);
+      }
+    }
+
+    // ---------- Detailed image (zoomed-in detail view) ----------
+
+    function scheduleDetailRefresh(delay = 150) {
+      if (!lensEnabled) return;
+      clearTimeout(detailTimer);
+      detailTimer = setTimeout(refreshDetail, delay);
+    }
+
+    async function refreshDetail() {
+      if (!lensEnabled || !lensMouse || !view.ready || !view.stationary) return;
+
+      const request = ++detailRequest;
+      const magnification = Number(lensMagnificationInput.value);
+      const { rx, ry } = lensRadiiCss();
+      const anchorX = lensMouse.x;
+      const anchorY = lensMouse.y;
+      const mapPoint = view.toMap({ x: anchorX, y: anchorY });
+      if (!mapPoint) return;
+
+      // The detail view must cover the whole area seen through the lens,
+      // at "magnification" times the resolution of the main map.
+      const width = Math.min(2000, Math.ceil(2 * rx * magnification) + 8);
+      const height = Math.min(2000, Math.ceil(2 * ry * magnification) + 8);
+      detailDiv.style.width = width + "px";
+      detailDiv.style.height = height + "px";
+
+      const isOutdated = () =>
+        request !== detailRequest || !lensEnabled || !view.stationary;
+
+      try {
+        await withTimeout(reactiveUtils.whenOnce(() =>
+          detailView.ready &&
+          Math.abs(detailView.width - width) < 2 &&
+          Math.abs(detailView.height - height) < 2
+        ), 3000);
+        if (isOutdated()) return;
+
+        // Zoom the detail view in around the cursor position.
+        detailView.center = mapPoint;
+        detailView.scale = view.scale / magnification;
+
+        // Let it start loading, then wait until all tiles are drawn.
+        await nextFrame();
+        await nextFrame();
+        await withTimeout(reactiveUtils.whenOnce(() =>
+          detailView.stationary && !detailView.updating
+        ), 10000);
+        if (isOutdated()) return;
+
+        const imageData = await screenshotPixels(detailView);
+        if (isOutdated()) return;
+
+        const centre = detailView.toScreen(mapPoint);
+        if (!centre) return;
+
+        lensDetail = {
+          image: imageData,
+          levels: buildMipmaps(imageData),
+          anchorX,                         // main map position (CSS px) ...
+          anchorY,
+          qx0: centre.x,                   // ... and the same place in the detail view
+          qy0: centre.y,
+          ratio: view.resolution / detailView.resolution,
+          cssWidth: detailView.width,
+          cssHeight: detailView.height,
+          pixelScale: imageData.width / detailView.width
+        };
+        requestLensDraw();
+      } catch (error) {
+        if (error.message !== "timeout") {
+          console.error("Fisheye lens: the detailed view failed.", error);
+        }
+      }
+    }
+
+    // Main map moving: hide the lens (images outdated). Once the map is
+    // stable again, take new images.
+    reactiveUtils.watch(
+      () => [view.stationary, view.updating],
+      ([stationary, updating]) => {
+        if (!stationary) {
+          lensImage = null;
+          lensDetail = null;
+          detailRequest++;
+          clearLens();
+        } else if (!updating) {
+          scheduleLensCapture();
+        }
+      }
+    );
+
+    // ---------- Drawing the lens ----------
+
+    function requestLensDraw() {
+      if (lensFrame === null) {
+        lensFrame = requestAnimationFrame(drawLens);
+      }
+    }
+
+    // Is a main-map position (CSS px) covered by the detailed image?
+    function detailPosition(detail, x, y) {
+      const qx = detail.qx0 + (x - detail.anchorX) * detail.ratio;
+      const qy = detail.qy0 + (y - detail.anchorY) * detail.ratio;
+      if (qx < 0 || qy < 0 || qx >= detail.cssWidth || qy >= detail.cssHeight) return null;
+      return [qx, qy];
+    }
+
+    function drawLens() {
+      lensFrame = null;
+      clearLens();
+      if (!lensEnabled || !lensImage || !lensMouse) return;
+
+      const base = lensImage.data;
+      const W = lensImage.width;
+      const H = lensImage.height;
+
+      // Screenshot pixels per CSS pixel (handles high-DPI screens).
+      const scaleX = W / view.width;
+      const scaleY = H / view.height;
+
+      const { rx: rxCss, ry: ryCss, isCircle } = lensRadiiCss();
+      const mouseX = lensMouse.x;
+      const mouseY = lensMouse.y;
+      const cx = Math.round(mouseX * scaleX);
+      const cy = Math.round(mouseY * scaleY);
+      const rx = Math.round(rxCss * scaleX);
+      const ry = Math.round(ryCss * scaleY);
+
+      // FLAT-TOP lens: inside the flat area the zoom is uniform (no
+      // spherical "bubble" effect); only the thin border band is distorted.
+      const magnification = Number(lensMagnificationInput.value);
+      const f = FLAT_FRACTION;
+      const flatEnd = f / magnification;                // map position at the end of the flat area
+      const bandSlope = (1 - flatEnd) / (1 - f);        // map per lens unit in the border band
+      const inverse = s => s <= f
+        ? s / magnification                             // flat area: uniform zoom
+        : flatEnd + (s - f) * bandSlope;                // border band: compressed context
+      // Derivative of the inverse: how much map is squeezed into one lens pixel.
+      const inverseSlope = s => s <= f ? 1 / magnification : bandSlope;
+
+      const detail = lensDetail;
+      const levels = detail ? detail.levels : null;
+      // Detail-image pixels covered by one lens pixel, per unit of slope.
+      const detailFootprint = detail ? (detail.ratio * detail.pixelScale) / scaleX : 0;
+
+      const w = 2 * rx + 1;
+      const h = 2 * ry + 1;
+      const output = lensContext.createImageData(w, h);
+      const dst = output.data;
+      let usedFallback = false;
+
+      for (let j = 0; j < h; j++) {
+        const ny = (j - ry) / ry;            // -1 .. 1
+        for (let i = 0; i < w; i++) {
+          const nx = (i - rx) / rx;          // -1 .. 1
+
+          // Map position (main map, CSS px) shown at this lens pixel.
+          let sx, sy, slope;
+          if (isCircle) {
+            const r = Math.hypot(nx, ny);
+            if (r > 1) continue;             // outside the round lens: transparent
+            const k = r === 0 ? 1 / magnification : inverse(r) / r;
+            sx = mouseX + nx * k * rxCss;
+            sy = mouseY + ny * k * ryCss;
+            slope = Math.max(inverseSlope(r), k);   // radial and tangential
+          } else {
+            const ax = Math.abs(nx);
+            const ay = Math.abs(ny);
+            sx = mouseX + Math.sign(nx) * inverse(ax) * rxCss;
+            sy = mouseY + Math.sign(ny) * inverse(ay) * ryCss;
+            slope = Math.max(inverseSlope(ax), inverseSlope(ay));
+          }
+
+          const t = (j * w + i) * 4;
+          const q = detail ? detailPosition(detail, sx, sy) : null;
+
+          if (q) {
+            // Read the DETAILED image (zoomed-in rendering of the map).
+            // Where the lens compresses the map, use a smoothed smaller copy.
+            const footprint = slope * detailFootprint;
+            const level = footprint <= 1.5
+              ? 0
+              : Math.min(levels.length - 1, Math.round(Math.log2(footprint)));
+            const image = levels[level];
+            const factor = detail.pixelScale / (1 << level);
+            const px = Math.min(image.width - 1, Math.floor(q[0] * factor));
+            const py = Math.min(image.height - 1, Math.floor(q[1] * factor));
+            const s = (py * image.width + px) * 4;
+            dst[t] = image.data[s];
+            dst[t + 1] = image.data[s + 1];
+            dst[t + 2] = image.data[s + 2];
+          } else {
+            // Detail not available yet here: enlarge the main map image.
+            usedFallback = true;
+            const px = Math.min(W - 1, Math.max(0, Math.round(sx * scaleX)));
+            const py = Math.min(H - 1, Math.max(0, Math.round(sy * scaleY)));
+            const s = (py * W + px) * 4;
+            dst[t] = base[s];
+            dst[t + 1] = base[s + 1];
+            dst[t + 2] = base[s + 2];
+          }
+          dst[t + 3] = 255;
+        }
+      }
+
+      lensContext.putImageData(output, cx - rx, cy - ry);
+
+      // Lens border.
+      lensContext.save();
+      lensContext.lineWidth = 2 * scaleX;
+      lensContext.strokeStyle = "#087e8b";
+      lensContext.beginPath();
+      if (isCircle) {
+        lensContext.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      } else {
+        lensContext.rect(cx - rx, cy - ry, w, h);
+      }
+      lensContext.stroke();
+
+      // Small status label while the details are loading.
+      if (usedFallback) {
+        const fontSize = Math.round(11 * scaleX);
+        lensContext.font = `bold ${fontSize}px Arial, sans-serif`;
+        lensContext.textAlign = "center";
+        lensContext.lineWidth = 3 * scaleX;
+        lensContext.strokeStyle = "#ffffff";
+        lensContext.fillStyle = "#087e8b";
+        const labelY = cy + ry - Math.round(8 * scaleY);
+        lensContext.strokeText("Loading details…", cx, labelY);
+        lensContext.fillText("Loading details…", cx, labelY);
+      }
+      lensContext.restore();
+    }
+
+    // ---------- Mouse and controls ----------
+
+    // The lens follows the mouse. The lens centre is always under the
+    // cursor and is not displaced, so clicking a marker still works.
+    view.container.addEventListener("pointermove", function (event) {
+      const rect = view.container.getBoundingClientRect();
+      lensMouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      requestLensDraw();
+      scheduleDetailRefresh();          // load details once the mouse rests
+    });
+
+    view.container.addEventListener("pointerleave", function () {
+      lensMouse = null;
+      requestLensDraw();
+    });
+
+    function setLensEnabled(enabled) {
+      lensEnabled = enabled;
+      lensButton.setAttribute("aria-pressed", String(enabled));
+      lensButton.textContent = enabled ? "Fisheye lens: on" : "Fisheye lens: off";
+
+      [lensShapeSelect, lensMagnificationInput, lensSizeInput].forEach(function (input) {
+        input.disabled = !enabled;
+      });
+
+      if (enabled) {
+        captureMapForLens();
+      } else {
+        lensImage = null;
+        lensDetail = null;
+        detailRequest++;
+        clearLens();
+        // Size 0 suspends the hidden detail view (no useless rendering).
+        detailDiv.style.width = "0";
+        detailDiv.style.height = "0";
+      }
+    }
+
+    lensButton.addEventListener("click", function () {
+      setLensEnabled(!lensEnabled);
+    });
+
+    lensMagnificationInput.addEventListener("input", function () {
+      lensMagnificationValue.textContent = "×" + lensMagnificationInput.value;
+      requestLensDraw();
+      scheduleDetailRefresh(250);
+    });
+
+    lensShapeSelect.addEventListener("change", function () {
+      requestLensDraw();
+      scheduleDetailRefresh(0);
+    });
+
+    lensSizeInput.addEventListener("input", function () {
+      requestLensDraw();
+      scheduleDetailRefresh(250);
+    });
+
+
+    // =========================================================
+    // 13. MAP INTERACTION: click to select, hover for details
+    // =========================================================
+
+    // Clicking a map circle selects the wilaya in every view;
+    // clicking an empty area of the map clears the selection.
+    view.on("click", async function (event) {
+      const hit = await view.hitTest(event, { include: [markersLayer] });
+      const result = hit.results.find(item => item.graphic && item.graphic.layer === markersLayer);
+      const name = result ? result.graphic.attributes.wilaya : null;
+      selectWilaya(name);
+      const record = data.find(d => d.wilaya === name);
+      if (record && event.native) {
+        showTooltip(record, event.native.clientX, event.native.clientY, fillFor(record, "unemployment"));
+      }
+    });
+
+    // Hover on the map: same tooltip and linked highlight as the charts.
+    // Only one hit test runs at a time; the latest mouse position wins.
+    let hoverPending = null;
+    let hoverBusy = false;
+
+    async function processMapHover() {
+      if (hoverBusy || !hoverPending) return;
+      hoverBusy = true;
+      const event = hoverPending;
+      hoverPending = null;
+      try {
+        const hit = await view.hitTest(event, { include: [markersLayer] });
+        const result = hit.results.find(item => item.graphic && item.graphic.layer === markersLayer);
+        const record = result ? data.find(d => d.wilaya === result.graphic.attributes.wilaya) : null;
+        setHover(record ? record.wilaya : null);
+        view.container.style.cursor = record ? "pointer" : "";
+        if (record && event.native) {
+          showTooltip(record, event.native.clientX, event.native.clientY, fillFor(record, "unemployment"));
+        } else {
+          hideTooltip();
+        }
+      } catch (error) {
+        // hit tests can be cancelled while the map moves; ignore that.
+      } finally {
+        hoverBusy = false;
+        if (hoverPending) processMapHover();
+      }
+    }
+
+    view.on("pointer-move", function (event) {
+      hoverPending = event;
+      processMapHover();
+    });
+
+    view.on("pointer-leave", function () {
+      hoverPending = null;
+      setHover(null);
+      hideTooltip();
+    });
+
+    // Labels are placed again every time the map stops moving.
+    reactiveUtils.when(() => view.stationary, () => placeMapLabels());
+
+    // =========================================================
+    // 14. CHART SWITCH: bar, pie OR bubble chart (all stay synchronized)
+    // =========================================================
+
+    const chartPanels = {
+      bar: document.getElementById("barPanel"),
+      pie: document.getElementById("piePanel"),
+      bubble: document.getElementById("bubblePanel")
+    };
+    const chartButtons = document.querySelectorAll(".view-switch button[data-chart]");
+
+    const metricDisabledReason = {
+      pie: "The pie chart always shows the population distribution.",
+      bubble: "The bubble chart shows population and unemployment together."
+    };
+
+    function showChart(chartName) {
+      currentChart = chartName;
+      Object.entries(chartPanels).forEach(function ([name, panel]) {
+        panel.hidden = name !== chartName;
+      });
+      chartButtons.forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button.dataset.chart === chartName));
+      });
+      const showBar = chartName === "bar";
+      metricSelect.disabled = !showBar;
+      metricSelect.title = showBar ? "" : metricDisabledReason[chartName];
+    }
+
+    chartButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        showChart(button.dataset.chart);
+      });
+    });
+
+    // =========================================================
+    // 15. COLOUR MODE: sequential values OR one colour per wilaya
+    // =========================================================
+
+    const colorButtons = document.querySelectorAll(".view-switch button[data-color]");
+    colorButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        colorMode = button.dataset.color;
+        colorButtons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+        applyColorMode();
+      });
+    });
+
+    // =========================================================
+    // 16. DYNAMIC QUERIES: range filters (zoom & filter)
+    // Views update live while the slider moves; the map zooms to the
+    // remaining wilayas when the slider is released.
+    // =========================================================
+
+    const popFilter = document.getElementById("popFilter");
+    const unempFilter = document.getElementById("unempFilter");
+    const popFilterValue = document.getElementById("popFilterValue");
+    const unempFilterValue = document.getElementById("unempFilterValue");
+
+    const popRange = d3.extent(data, d => d.population);
+    const unempRange = d3.extent(data, d => d.unemployment);
+    popFilter.min = popRange[0];
+    popFilter.max = popRange[1];
+    unempFilter.min = unempRange[0];
+    unempFilter.max = unempRange[1];
+
+    function readFilters() {
+      filters.population = Number(popFilter.value);
+      filters.unemployment = Number(unempFilter.value);
+      popFilterValue.textContent = formatPopulation(filters.population) + " M";
+      unempFilterValue.textContent = formatRate(filters.unemployment) + "%";
+    }
+
+    function resetFilters() {
+      popFilter.value = popRange[0];
+      unempFilter.value = unempRange[0];
+      readFilters();
+    }
+
+    [popFilter, unempFilter].forEach(function (input) {
+      input.addEventListener("input", function () {
+        readFilters();
+        applyFilters();
+      });
+      input.addEventListener("change", zoomToVisible);
+    });
+
+    document.getElementById("resetFilters").addEventListener("click", function () {
+      resetFilters();
+      applyFilters();
+      zoomToVisible();
+    });
+
+    // "Clear selection" button: remove highlights and show the wilayas.
+    clearButton.addEventListener("click", function () {
+      selectWilaya(null);
+      view.closePopup();
+      zoomToVisible();
+    });
+
+    // =========================================================
+    // 17. INITIALIZE THE APPLICATION
+    // =========================================================
+
+    resetFilters();
+    showChart("bar");
+    renderMapLegend();
+    renderPie();
+    updateOverview();
+    updateChart();
+
+    view.when(function () {
+      zoomToVisible();          // overview first: fit the map to the wilayas
+      placeMapLabels();
+      console.log("ArcGIS map is ready.");
+      console.log("Number of wilayas loaded:", data.length);
+    });
+  </script>
+</body>
+</html>
