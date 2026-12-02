@@ -8,7 +8,7 @@ The data, the three linked charts, and the fisheye lens are unchanged in purpose
 | One shared hover tooltip (rank, share of total, gap to average) on map, bars, slices, bubbles; hovering one view highlights the same wilaya in all others | Details on demand; linked views / brushing (C3) |
 | Map becomes a **proportional-symbol (bubble) map**: circle **area ∝ population** (r ∝ √value), biggest drawn first, light transparency, size key | "La carte à bulles", surface ∝ valeur (Geo) |
 | Map circle **colour = unemployment rate** with a sequential ramp + colour key | Quantitative data → luminance, hue for categories; ColorBrewer (C3); choropleth logic: rates, not raw totals (Geo) |
-| Default colours are **sequential single-hue** (blue = population, orange = unemployment), consistent across all views; the old one-colour-per-wilaya palette is kept as a "Colour shows: Wilaya" toggle | Data types → visual variables (C3); colour-blind-safe lightness ramps (C2) |
+| Default colour is **one sequential single-hue ramp** (unemployment rate, light → dark) shared by the map, bars, pie and bubbles, so one legend reads for every view; the old one-colour-per-wilaya palette is kept as a "Colour shows: Wilaya" toggle | Data types → visual variables (C3); colour-blind-safe lightness ramps (C2) |
 | Wilaya names written **directly on the map**, placed by a no-overlap algorithm | Direct labelling instead of legends (C1); 10 identity colours exceed short-term memory of 5–9 items (C2) |
 | Light grey basemap instead of streets | Luminance contrast: context recedes, data stands out (C2/C3) |
 | **Message titles** computed from the data (e.g. "Algiers is the most populous (3.00 M), 1.9× Oran"), updated by the filters | "A title that says the message" (C1) |

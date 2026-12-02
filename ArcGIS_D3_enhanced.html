@@ -768,9 +768,16 @@
 
     /* Message title: smaller than the original h1 so it fits on 1–2 lines. */
     h1 {
-      max-width: 60ch;
-      font-size: clamp(16px, 0.5vw + 1.5vh, 23px);
-      line-height: 1.25;
+      font-size: clamp(18px, 0.8vw + 1.8vh, 28px);
+      line-height: 1.2;
+    }
+
+    .headline-msg {
+      max-width: 75ch;
+      margin: clamp(2px, 0.6vh, 6px) 0 0;
+      color: #087e8b;
+      font-size: clamp(12px, 1.6vh, 15px);
+      font-weight: bold;
     }
 
     /* Values stay readable where the average line crosses them. */
@@ -826,11 +833,9 @@
   <header class="page-header">
     <div>
       <p class="eyebrow">GEOGRAPHIC DATA VISUALIZATION · ALGERIAN WILAYAS</p>
-      <!-- Message title: the headline gives the conclusion, not just the topic. -->
-      <h1 id="headline">Algerian Wilayas Dashboard</h1>
-      <p class="subtitle" id="subHeadline">
-        Population and unemployment of 10 wilayas, on a map and in linked charts.
-      </p>
+      <h1>Algerian Wilayas Dashboard: Population &amp; Unemployment</h1>
+      <!-- Message line: states the main finding, not just the topic (course C1). -->
+      <p class="headline-msg" id="headline"></p>
     </div>
 
     <div class="header-controls">
@@ -932,7 +937,7 @@
       <div class="panel-heading">
         <h2 id="chartTitle">Population by wilaya</h2>
         <p class="how-to-read" id="barHowTo">
-          Ranked from highest to lowest; the dashed line is the average of the 10 wilayas.
+          Ranked from highest to lowest; the dashed line is the average of the 10 wilayas. Bar colour = unemployment rate (same scale as the map legend).
           Click a bar to select a wilaya and zoom the map to it.
         </p>
       </div>
@@ -945,7 +950,7 @@
         <h2 id="pieTitle">Population distribution</h2>
         <p class="how-to-read">
           Share of the population of the wilayas shown, largest slice first, clockwise
-          from the top. Click a slice or its label.
+          from the top. Slice colour = unemployment rate (same scale as the map legend). Click a slice or its label.
         </p>
       </div>
       <div id="pieChart"></div>
@@ -957,7 +962,7 @@
         <h2 id="bubbleTitle">Unemployment from west to east</h2>
         <p class="how-to-read">
           One bubble per wilaya: horizontal position = longitude (west → east),
-          height = unemployment rate, area = population. Click a bubble to select a
+          height = unemployment rate, area = population, colour = unemployment rate (map legend scale). Click a bubble to select a
           wilaya and zoom the map to it.
         </p>
       </div>
@@ -1079,18 +1084,13 @@
 
     // ---------- Colour (course C3: choose the palette from the data type) ----------
     //
-    // Population and unemployment are QUANTITATIVE (ratio) attributes:
-    // the course recommends luminance (light -> dark) for ordered data
-    // and hue for categories. Each indicator gets ONE hue, so the colour
-    // also tells WHICH indicator is shown: blue = population,
-    // orange = unemployment. Single-hue ramps from ColorBrewer
-    // (colorbrewer2.org, recommended in the course) stay readable for
-    // colour-blind readers, because they vary in lightness.
-    // The light end of each ramp is cut (0.25 / 0.3) so that the
-    // smallest values stay visible on the white/grey background.
-    const populationColor = d3.scaleSequentialSqrt(t => d3.interpolateBlues(0.3 + 0.7 * t))
-      .domain([0, d3.max(data, d => d.population)]);
-
+    // Unemployment is a QUANTITATIVE (ratio) attribute: the course
+    // recommends luminance (light -> dark) for ordered data and hue for
+    // categories. A single-hue ColorBrewer ramp (colorbrewer2.org, cited
+    // in the course) stays readable for colour-blind readers because it
+    // varies in lightness. The SAME ramp colours the map, bars, pie and
+    // bubbles, so the map legend reads for every view. The light end is
+    // cut (0.25) so the smallest values stay visible on white/grey.
     const unemploymentColor = d3.scaleSequential(t => d3.interpolateOranges(0.25 + 0.75 * t))
       .domain([Math.floor(d3.min(data, d => d.unemployment)), Math.ceil(d3.max(data, d => d.unemployment))]);
 
@@ -1103,9 +1103,10 @@
     // Colour of a wilaya for a given indicator, in the current mode.
     function fillFor(d, indicator) {
       if (colorMode === "identity") return identityColor(d.wilaya);
-      return indicator === "population"
-        ? populationColor(d.population)
-        : unemploymentColor(d.unemployment);
+      // ONE colour scale for every view: the unemployment ramp shown in
+      // the map legend. The same colour means the same value everywhere,
+      // so one legend is enough for the whole dashboard.
+      return unemploymentColor(d.unemployment);
     }
 
     // Dark text on light fills, white text on dark fills (luminance contrast).
@@ -1404,7 +1405,7 @@
     function renderMapLegend() {
       const legend = d3.select("#mapLegend");
       legend.selectAll("*").remove();
-      const svg = legend.append("svg").attr("width", 236).attr("height", 70);
+      const svg = legend.append("svg").attr("width", 252).attr("height", 70);
 
       // Size key: nested circles, on the SAME scale as the map.
       const sizes = [0.5, 1.5, 3];
@@ -1432,7 +1433,7 @@
       const rampWidth = 126;
       const [u0, u1] = unemploymentColor.domain();
       const x = d3.scaleLinear().domain([u0, u1]).range([0, rampWidth]);
-      colorKey.append("text").attr("class", "legend-title").attr("y", 10).text("Unemployment rate");
+      colorKey.append("text").attr("class", "legend-title").attr("y", 10).text("Unemployment rate (all views)");
       const gradientId = "unemploymentRamp";
       const gradient = svg.append("defs").append("linearGradient").attr("id", gradientId);
       d3.range(0, 1.0001, 0.1).forEach(t =>
